@@ -59,7 +59,7 @@ function loadAdminToken() {
   const file = path.join(DATA_DIR, 'admin-token.txt');
   if (fs.existsSync(file)) return fs.readFileSync(file, 'utf8').trim();
   const token = crypto.randomBytes(24).toString('hex');
-  fs.writeFileSync(file, token);
+  fs.writeFileSync(file, token, { mode: 0o600 }); // лише для власника файлу
   console.log(`Створено токен адміна і збережено у файлі: ${file}`);
   return token;
 }
@@ -137,6 +137,7 @@ const requireAdmin = (req, res, next) => {
     req.role = 'super';
     req.owner = true;
     req.actor = OWNER;
+    rememberOrigin(req);
     return next();
   }
   // Адміністратор з окремим входом: права суперадміна, але дії підписані його ім'ям
@@ -146,6 +147,7 @@ const requireAdmin = (req, res, next) => {
     req.adminId = adm.id;
     req.adminName = adm.name;
     req.actor = { kind: 'admin', id: adm.id, name: adm.name };
+    rememberOrigin(req);
     return next();
   }
   // Майстер: токен сесії після входу за логіном і паролем; заблокований майстер одразу втрачає доступ
@@ -214,14 +216,18 @@ app.use(express.json({ limit: '100kb' }));
 // Повна адреса картинки береться із запиту, бо месенджери не розуміють відносних шляхів.
 const INDEX_HTML = fs.readFileSync(path.join(PUBLIC_DIR, 'index.html'), 'utf8');
 const attr = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-// Адреса сайту для посилань у повідомленнях бота: з налаштувань кабінету, інакше остання, з якої відкривали сайт
+// Адреса сайту для посилань у повідомленнях бота: з налаштувань кабінету, інакше остання, з якої працював власник
+// чи адміністратор. Не з будь-якого запиту: заголовок Host підробляється, і тоді в Telegram пішли б чужі посилання.
 let lastOrigin = '';
 const siteUrl = () => readStudio().site_url || lastOrigin;
+function rememberOrigin(req) {
+  const host = String(req.get('host') || '');
+  if (/^[a-z0-9.\-]+(:\d{1,5})?$/i.test(host)) lastOrigin = `${req.protocol}://${host}`;
+}
 
 app.get(['/', '/index.html'], (req, res) => {
   const s = readStudio();
   const origin = `${req.protocol}://${req.get('host')}`;
-  lastOrigin = origin; // запасна адреса сайту для посилань у Telegram, якщо в адмінці її не вказано
   const title = `${s.name}: онлайн-запис до подолога`;
   const place = [s.city, s.address].filter(Boolean).join(', ');
   const desc = ['Запис онлайн на вільний час, чат з майстром.', [place, s.phone].filter(Boolean).join(' · ')].filter(Boolean).join(' ');
@@ -1460,6 +1466,13 @@ function detach(ws) {
 }
 
 wss.on('connection', (ws, req) => {
+  // Канал відкривають лише сторінки цього ж сайту: інакше чужий сайт міг би підключитися з cookie кабінету відвідувача
+  const origin = req.headers.origin;
+  if (origin) {
+    let oh = '';
+    try { oh = new URL(origin).host; } catch { /* зіпсований заголовок */ }
+    if (oh !== req.headers.host) return ws.close(4003, 'origin');
+  }
   const url = new URL(req.url, 'http://localhost');
   const adminParam = url.searchParams.get('admin');
   let role = 'client';

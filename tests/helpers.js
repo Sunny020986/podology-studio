@@ -27,6 +27,7 @@ async function startServer(extraEnv = {}) {
       DB_PATH: path.join(dir, 'studio.db'),
       ADMIN_TOKEN: ADMIN,
       BOOKINGS_PER_HOUR: '1000',
+      ACCOUNTS_PER_HOUR: '1000',
       TELEGRAM_API: 'http://127.0.0.1:9', // жодних справжніх запитів у Telegram
       ...extraEnv,
     },

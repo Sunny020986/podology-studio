@@ -61,13 +61,15 @@ function createAccountTables(db) {
 function setupAccounts({ app, db, telegram, freeSlots, todayStr, isBookableDate, isTime, horizonDays, makeLimiter, notifyMaster, changeHours, notifyMasterOf = () => {}, live = () => {} }) {
   const loginLimiter = makeLimiter(10, 15 * 60 * 1000);
   const resetLimiter = makeLimiter(5, 60 * 60 * 1000);
+  const registerLimiter = makeLimiter(Number(process.env.ACCOUNTS_PER_HOUR) || 5, 60 * 60 * 1000); // кабінетів на годину з однієї адреси
 
   const cookieOf = (req) => {
     const m = String(req.headers.cookie || '').match(/(?:^|;\s*)acc=([A-Za-z0-9_-]+)/);
     return m ? m[1] : null;
   };
   const setCookie = (res, token) =>
-    res.setHeader('Set-Cookie', `acc=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${SESSION_DAYS * 86400}`);
+    // Secure — лише за HTTPS (інакше браузер не збереже cookie на http://192.168…)
+    res.setHeader('Set-Cookie', `acc=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${SESSION_DAYS * 86400}${res.req && res.req.secure ? '; Secure' : ''}`);
   const clearCookie = (res) => res.setHeader('Set-Cookie', 'acc=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0');
 
   function openSession(res, accountId) {
@@ -106,6 +108,7 @@ function setupAccounts({ app, db, telegram, freeSlots, todayStr, isBookableDate,
 
   // ----- Реєстрація, вхід, вихід -----
   app.post('/api/account/register', (req, res) => {
+    if (registerLimiter.blocked(req.ip)) return res.status(429).json({ error: 'Забагато реєстрацій. Спробуйте за годину' });
     const name = String(req.body?.name ?? '').trim();
     const phone = String(req.body?.phone ?? '').trim();
     const password = String(req.body?.password ?? '');
@@ -120,6 +123,7 @@ function setupAccounts({ app, db, telegram, freeSlots, todayStr, isBookableDate,
     const info = db.prepare('INSERT INTO accounts (phone, phone_key, name, pass_hash) VALUES (?, ?, ?, ?)')
       .run(phone, key, name, hashPassword(password));
     openSession(res, Number(info.lastInsertRowid));
+    registerLimiter.hit(req.ip);
     res.status(201).json({ name, phone, telegram: false });
   });
 

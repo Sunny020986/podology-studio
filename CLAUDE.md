@@ -26,7 +26,7 @@
 - `src/reassign.js` — «Майстер не вийде» (кнопка в «Записах», лише суперадмін): план для записів майстра на період (інший майстер на той самий час, інший час, скасувати), застосування разом, разові блокування на робочі дні, список «кому подзвонити».
 - `tests/` — автотести (`npm test`): кожен файл піднімає справжній сервер на тимчасовій базі; спільне — `tests/helpers.js`.
 - `src/privacy.js` — сторінка `/privacy` (які дані збирає сайт і навіщо). Будується з налаштувань кабінету, ПІБ ФОП — поле `owner_legal`.
-- `src/security.js` — заголовки безпеки (CSP та інші) і `GET /healthz`. Новий зовнішній ресурс (шрифт, карта, скрипт) треба дозволити в CSP, інакше браузер його заблокує.
+- `src/security.js` — заголовки безпеки (CSP та інші) і `GET /healthz`. Новий зовнішній ресурс (шрифт, карта, скрипт) треба дозволити в CSP, інакше браузер його заблокує. Адреса сайту для посилань у Telegram без `site_url` береться лише із запитів власника/адміністратора (`rememberOrigin`), не з будь-якого Host. WebSocket `/ws` приймає лише Origin цього ж сайту. Реєстрація кабінетів — не більше `ACCOUNTS_PER_HOUR` (5) з однієї адреси. Перевірка всіх адмін-маршрутів без входу (401) і для майстра — обхід маршрутів скриптом, як у огляді безпеки 2026-12.
 - `scripts/healthcheck.js` + `deploy/podology-health.*` — сторож: кожні 2 хв перевіряє `/healthz`, пише в Telegram, коли сайт ліг і піднявся.
 - «Закрити день» (`/api/admin/close-day` у `server.js`): записи, що вже почались, але досі «Нова» / «Підтверджено» (за 60 днів), позначаються за раз. Увечері (`CLOSE_DAY_REMIND_AT`, 21:00) бот раз на день пише персоналу кількість непозначених (за сьогодні й попередні дні), майстрові — про його записи (`closeDayReminder`, `settings.close_day_reminded`); якщо за сьогодні все позначено — нічого.
 - `src/holidays.js` — свята й вихідні всього кабінету (`studio_holidays`); перевірка вбудована у `workHours`, тож свято враховують запис, перенесення й календар.
@@ -63,7 +63,7 @@ ADMIN_TOKEN=довгий-токен PORT=3000 DB_PATH=./data/studio.db npm start
 ```
 Сайт: `/`, адмінка: `/admin`. Без `ADMIN_TOKEN` сервер створює випадковий і пише його в `data/admin-token.txt`.
 
-Змінні середовища: `ADMIN_TOKEN`, `PORT`, `DB_PATH`, `BOOKING_HORIZON_DAYS` (90), `BOOKINGS_PER_HOUR` (10), `TRUST_PROXY` (1 за Caddy/Nginx), `TELEGRAM_API`, `BACKUP_DIR`, `BACKUP_KEEP_DAYS`, `BACKUP_REMOTE`. `CLOSE_DAY_REMIND_AT` (21:00). Лише для автотестів: `REMINDER_DELAY_MS`, `REMINDER_INTERVAL_MS` (як швидко перевіряти нагадування).
+Змінні середовища: `ADMIN_TOKEN`, `PORT`, `DB_PATH`, `BOOKING_HORIZON_DAYS` (90), `BOOKINGS_PER_HOUR` (10), `TRUST_PROXY` (1 за Caddy/Nginx), `TELEGRAM_API`, `BACKUP_DIR`, `BACKUP_KEEP_DAYS`, `BACKUP_REMOTE`. `CLOSE_DAY_REMIND_AT` (21:00), `ACCOUNTS_PER_HOUR` (5). Лише для автотестів: `REMINDER_DELAY_MS`, `REMINDER_INTERVAL_MS` (як швидко перевіряти нагадування).
 
 ## Розгортання (Proxmox)
 - Контейнер «Podology-studio» (Proxmox, контейнер 105), код у `/opt/podology-studio/app`, власник файлів — користувач `podology`, служба systemd — `podology`.

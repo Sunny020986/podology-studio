@@ -76,6 +76,9 @@ function setupVisits({ app, db, todayStr, sha }) {
     return fresh;
   };
 
+  // Лише справжні сторінки сайту: інакше будь-хто міг би засмітити статистику вигаданими адресами
+  const knownPath = (p) => ['/', '/privacy', '/tips/*'].includes(p) ||
+    (p.startsWith('/services/') && !!db.prepare('SELECT 1 FROM services WHERE slug = ?').get(p.slice(10)));
   const record = db.transaction((date, hash, p, source) => {
     const seenAny = db.prepare("SELECT views FROM visit_seen WHERE date = ? AND hash = ? AND path = '*'").get(date, hash);
     if (seenAny && seenAny.views >= MAX_VIEWS_PER_VISITOR) return;
@@ -113,7 +116,7 @@ function setupVisits({ app, db, todayStr, sha }) {
       return;
     }
     const p = normPath(req.body?.path);
-    if (!p) return;
+    if (!p || !knownPath(p)) return;
     const host = String(req.get('host') || '').split(':')[0].replace(/^www\./, '').toLowerCase();
     const source = req.body?.ref ? refSource(req.body.ref, host) : 'напряму';
     try { record(todayStr(), sha(daySalt() + '|' + req.ip + '|' + ua), p, source); } catch (e) { console.error('Відвідування:', e.message); }

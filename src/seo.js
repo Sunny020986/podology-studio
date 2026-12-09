@@ -33,7 +33,20 @@ function localBusinessJsonLd(db, s, base) {
   return `<script type="application/ld+json">${JSON.stringify(data).replace(/</g, '\\u003c')}</script>`;
 }
 
-function setupSeo({ app, db, siteUrl }) {
+// «Питання й відповіді» для Google (FAQPage): блоки через порожній рядок, перший рядок — питання.
+// Чи показати їх у результатах пошуку, вирішує сам Google.
+function faqJsonLd(faqText) {
+  const items = String(faqText || '').split(/\n\s*\n/).map((b) => {
+    const [q, ...rest] = b.trim().split('\n');
+    return { q: (q || '').trim(), a: rest.join(' ').trim() };
+  }).filter((x) => x.q && x.a);
+  if (!items.length) return '';
+  const data = { '@context': 'https://schema.org', '@type': 'FAQPage',
+    mainEntity: items.map((x) => ({ '@type': 'Question', name: x.q, acceptedAnswer: { '@type': 'Answer', text: x.a } })) };
+  return `<script type="application/ld+json">${JSON.stringify(data).replace(/</g, '\\u003c')}</script>`;
+}
+
+function setupSeo({ app, db, siteUrl, serviceSlugs = () => [] }) {
   const baseOf = (req) => (siteUrl() || `${req.protocol}://${req.get('host')}`).replace(/\/+$/, '');
 
   app.get('/robots.txt', (req, res) => {
@@ -46,9 +59,10 @@ function setupSeo({ app, db, siteUrl }) {
     const base = baseOf(req);
     const tips = db.prepare('SELECT slug, date(updated_at) AS d FROM tips WHERE published = 1 ORDER BY created_at DESC').all();
     const urls = [`  <url><loc>${base}/</loc><changefreq>weekly</changefreq><priority>1.0</priority></url>`,
+      ...serviceSlugs().map((slug) => `  <url><loc>${base}/services/${slug}</loc><changefreq>monthly</changefreq><priority>0.8</priority></url>`),
       ...tips.map((t) => `  <url><loc>${base}/tips/${t.slug}</loc><lastmod>${t.d}</lastmod><priority>0.7</priority></url>`)];
     res.type('application/xml').send(`<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.join('\n')}\n</urlset>\n`);
   });
 }
 
-module.exports = { localBusinessJsonLd, setupSeo };
+module.exports = { localBusinessJsonLd, faqJsonLd, setupSeo };

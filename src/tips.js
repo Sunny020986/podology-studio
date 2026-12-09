@@ -118,6 +118,7 @@ function setupTips({ app, db, siteUrl, readStudio }) {
   </article>
   <div class="tip-cta"><a class="btn btn-primary" href="/#booking">Записатися до подолога</a></div>
 </main>
+<script src="/page-visit.js"></script>
 </body>
 </html>`);
   });

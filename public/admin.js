@@ -2418,7 +2418,9 @@ ${isSuper() ? `
     const tile = (value, label, hint) => '<div class="stat-tile"><div class="stat-tile-num">' + value + '</div><div class="stat-tile-label">' + label + '</div>' + (hint ? '<div class="muted stat-tile-hint">' + hint + '</div>' : '') + '</div>';
     const pct = (a, b) => (b ? Math.round((a / b) * 1000) / 10 : 0);
     const max = Math.max(1, ...v.series.map((d) => d.uniques));
-    const PAGE = { '/': 'Головна', '/privacy': 'Обробка даних', '/tips': 'Поради', '/tips/*': 'Окремі поради', '/review.html': 'Форма відгуку' };
+    const PAGE = { '/': 'Головна', '/privacy': 'Обробка даних', '/tips/*': 'Поради' };
+    const svcList = await api('/api/services').catch(() => []);
+    for (const sv of svcList) if (sv.slug) PAGE['/services/' + sv.slug] = 'Послуга: ' + sv.name;
     $('#view').insertAdjacentHTML('beforeend', `
       <h3 style="margin:28px 0 4px">Відвідування сайту</h3>
       <p class="muted" style="margin:0 0 10px">Відвідувач — одна людина (один браузер) за день; перегляди — усі відкриття сторінок. Пошукові роботи не рахуються. Ваші власні відкриття сайту теж рахуються.</p>

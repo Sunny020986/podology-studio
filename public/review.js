@@ -3,16 +3,34 @@
   const $ = (s) => document.querySelector(s);
   const code = new URLSearchParams(location.search).get('c') || '';
   const fmt = (d) => d.split('-').reverse().join('.');
+  let google = '';
+  // Після відгуку на сайті — кнопка відгуку в Google (якщо посилання вказане в адмінці). Показуємо всім, незалежно від оцінки:
+  // просити відгук у Google лише в задоволених клієнтів правила Google забороняють
   const thanks = (text) => {
     $('#reviewForm').hidden = true;
     $('#reviewTitle').textContent = 'Дякуємо!';
     $('#reviewSub').textContent = text;
+    if (google && /^https:\/\//.test(google) && !document.getElementById('googleReview')) {
+      const p = document.createElement('p');
+      p.className = 'review-google';
+      p.innerHTML = 'Якщо зручно, залиште відгук і в Google — так нас легше знайти іншим.<br>';
+      const a = document.createElement('a');
+      a.id = 'googleReview';
+      a.className = 'btn btn-ghost';
+      a.href = google;
+      a.target = '_blank';
+      a.rel = 'noopener';
+      a.textContent = 'Залишити відгук у Google';
+      p.appendChild(a);
+      $('#reviewSub').after(p);
+    }
   };
 
   fetch('/api/review/' + encodeURIComponent(code))
     .then(async (r) => ({ ok: r.ok, data: await r.json().catch(() => ({})) }))
     .then(({ ok, data }) => {
       if (!ok) { $('#reviewSub').textContent = data.error || 'Посилання недійсне'; return; }
+      google = data.google || '';
       if (data.done) return thanks('Ви вже залишили відгук про цей візит.');
       $('#reviewTitle').textContent = data.name + ', як пройшов візит?';
       $('#reviewSub').textContent = data.service + ', ' + fmt(data.date);

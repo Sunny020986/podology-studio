@@ -28,7 +28,7 @@ function createReviewTables(db) {
   if (!cols.includes('review_asked')) db.exec('ALTER TABLE appointments ADD COLUMN review_asked INTEGER NOT NULL DEFAULT 0');
 }
 
-function setupReviews({ app, db, telegram, todayStr, siteUrl, last9 }) {
+function setupReviews({ app, db, telegram, todayStr, siteUrl, last9, readStudio = () => ({}) }) {
   const apptByCode = (code) => db.prepare(`SELECT a.*, COALESCE(a.services_label, s.name) AS service FROM appointments a
     JOIN services s ON s.id = a.service_id WHERE a.review_code = ?`).get(code);
 
@@ -59,9 +59,12 @@ function setupReviews({ app, db, telegram, todayStr, siteUrl, last9 }) {
       const link = linkFor(ensureCode(a));
       if (!link) return;
       db.prepare('UPDATE appointments SET review_asked = 1 WHERE id = ?').run(a.id); // спершу позначка: двічі не питаємо
+      // Посилання на відгук у Google (налаштування «Кабінет»): відгуки в Google Картах найбільше допомагають у пошуку
+      const google = String(readStudio().review_url || '');
       await telegram.sendToClient(chat,
         `⭐ Дякуємо, що були у нас! Як вам візит (${a.service})?\n` +
-        `Будемо вдячні за короткий відгук, це займе хвилину: ${link}`);
+        `Будемо вдячні за короткий відгук, це займе хвилину: ${link}` +
+        (google ? `\n\nЯкщо зручно, залиште відгук і в Google — так нас легше знайти іншим: ${google}` : ''));
     }
   }
   setInterval(() => sendReviewRequests().catch((e) => console.error('Відгуки:', e.message)), 30 * 60 * 1000).unref();
@@ -73,7 +76,7 @@ function setupReviews({ app, db, telegram, todayStr, siteUrl, last9 }) {
     const a = apptByCode(req.params.code);
     if (!a) return res.status(404).json({ error: 'Посилання недійсне або застаріле' });
     const done = !!db.prepare('SELECT 1 FROM reviews WHERE appointment_id = ?').get(a.id);
-    res.json({ name: firstName(a.client_name), service: a.service, date: a.date, done });
+    res.json({ name: firstName(a.client_name), service: a.service, date: a.date, done, google: String(readStudio().review_url || '') });
   });
 
   app.post('/api/review/:code', (req, res) => {

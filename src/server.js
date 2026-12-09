@@ -16,7 +16,8 @@ const { setupStats } = require('./stats');
 const { setupTips } = require('./tips');
 const { setupAdminAppointments } = require('./admin-appointments');
 const { activeMasters, masterOffers, checkPassword: checkMasterPassword, hashPassword: hashStaffPassword, sha, setupMasterAdmin } = require('./masters');
-const { localBusinessJsonLd, setupSeo } = require('./seo');
+const { localBusinessJsonLd, faqJsonLd, setupSeo } = require('./seo');
+const { createServiceSlugs, ensureSlugs, setupServicePages, serviceSlugs } = require('./service-pages');
 const { LEAD_HOURS, clientEarliest, nowMin, candidateMasters, freeSlots, masterFreeSlots, masterFreeAt, workHours, pickMaster, bufferMin, isValidDate, isBookableDate, maxDateStr, todayStr, toMin, toHHMM, weekdayOf, addDays } = require('./slots');
 
 const PORT = Number(process.env.PORT) || 3000;
@@ -52,6 +53,7 @@ const TRUST_PROXY = process.env.TRUST_PROXY === '1';                   // уві
 
 const db = openDb();
 createVisitTables(db);
+createServiceSlugs(db); // адреси сторінок послуг (/services/<адреса>)
 const telegram = createTelegram(db);
 
 // ---------- Токен адміна ----------
@@ -248,7 +250,7 @@ app.get(['/', '/index.html'], (req, res) => {
     `<meta name="twitter:card" content="summary_large_image">`,
   ].join('\n') +
     `\n<link rel="canonical" href="${attr((siteUrl() || origin).replace(/\/+$/, '') + '/')}">\n` +
-    localBusinessJsonLd(db, s, (siteUrl() || origin).replace(/\/+$/, ''));
+    localBusinessJsonLd(db, s, (siteUrl() || origin).replace(/\/+$/, '')) + '\n' + faqJsonLd(s.faq);
   res.type('html').send(INDEX_HTML.replace('<!--SEO-->', () => tags).replace('<title>Онлайн-запис до подолога</title>', `<title>${attr(title)}</title>`));
 });
 
@@ -258,7 +260,8 @@ app.get('/admin', (req, res) => res.sendFile(path.join(PUBLIC_DIR, 'admin.html')
 
 // ---------- Публічне API ----------
 app.get('/api/services', (req, res) => {
-  res.json(db.prepare(`SELECT id, name, description, duration_min, price_uah, price_note, first_discount FROM services s WHERE active = 1
+  ensureSlugs(db); // нова послуга з адмінки отримує адресу сторінки
+  res.json(db.prepare(`SELECT id, name, slug, description, duration_min, price_uah, price_note, first_discount FROM services s WHERE active = 1
     AND EXISTS (SELECT 1 FROM master_services ms JOIN masters m ON m.id = ms.master_id WHERE ms.service_id = s.id AND m.status = 'active')
     ORDER BY id`).all());
 });
@@ -658,7 +661,7 @@ setupReassign({
 });
 
 // Відгуки: публічні маршрути і маршрути адмінки (останні вже під перевіркою доступу)
-setupReviews({ app, db, telegram, todayStr, siteUrl, last9 });
+setupReviews({ app, db, telegram, todayStr, siteUrl, last9, readStudio });
 setupRepeatReminders({ db, telegram, todayStr, siteUrl, last9 });
 setupCalendar({ app, db, todayStr, addDays });
 setupCertificates({ app, db, todayStr, isValidDate });
@@ -677,8 +680,9 @@ setupCourse({
 });
 setupStats({ app, db, toMin, weekdayOf, last9 });
 setupTips({ app, db, siteUrl, readStudio });
+setupServicePages({ app, db, siteUrl, readStudio }); // окрема сторінка кожної послуги для Google
 setupPrivacy({ app, readStudio });
-setupSeo({ app, db, siteUrl });
+setupSeo({ app, db, siteUrl, serviceSlugs: () => serviceSlugs(db) });
 const waitlist = setupWaitlist({
   app, db, telegram, freeSlots, isBookableDate, horizonDays: HORIZON_DAYS, todayStr, siteUrl, makeLimiter, last9,
   onNew: (masterId) => liveWaitlist(masterId),

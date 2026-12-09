@@ -171,14 +171,21 @@
     state.services = await r.json();
     state.masters = await fetch('/api/masters').then((x) => x.json()).catch(() => []);
     renderTeam();
+    // Картка — кнопка вибору послуги; під нею посилання на окрему сторінку послуги (для Google і для тих, хто хоче прочитати більше)
     $('#servicesList').innerHTML = state.services.map((s) => `
-      <button class="service" type="button" data-id="${s.id}">
-        <span class="service-name">${esc(s.name)}</span>
-        <span class="service-meta">⏱ ${durText(s.duration_min)} · ${esc(priceText(s))}</span>
-        <span class="service-desc">${esc(s.description)}</span>
-      </button>`).join('');
+      <div class="service-item">
+        <button class="service" type="button" data-id="${s.id}">
+          <span class="service-name">${esc(s.name)}</span>
+          <span class="service-meta">⏱ ${durText(s.duration_min)} · ${esc(priceText(s))}</span>
+          <span class="service-desc">${esc(s.description)}</span>
+        </button>
+        ${s.slug ? `<a class="service-more" href="/services/${encodeURIComponent(s.slug)}">Детальніше про послугу →</a>` : ''}
+      </div>`).join('');
     setupServicesMore();
-    state.serviceId = state.services[0]?.id ?? null;
+    // Перехід зі сторінки послуги («Записатися на …»): ?service=<номер> — одразу обрати її у формі
+    const wanted = Number(new URLSearchParams(location.search).get('service'));
+    state.serviceId = (wanted && state.services.some((s) => s.id === wanted) ? wanted : state.services[0]?.id) ?? null;
+    if (wanted && state.serviceId === wanted) step('service');
     $('#serviceSearch').value = state.services.find((s) => s.id === state.serviceId)?.name ?? '';
     $('#dateInput').min = today();
     settingsReady.then((cfg) => { if (cfg.maxDate) { $('#dateInput').max = cfg.maxDate; state.maxDate = cfg.maxDate; } });

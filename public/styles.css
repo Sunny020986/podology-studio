@@ -1224,3 +1224,13 @@ tr.wait-new td { background: rgba(229, 57, 53, 0.06); }
 .svc-details textarea { width: 100%; min-width: 260px; margin-top: 6px; font: inherit; font-size: 14px; resize: vertical; }
 .svc-page-link { display: inline-block; margin-top: 4px; font-size: 13px; font-weight: 600; color: var(--accent-text); text-decoration: none; }
 .svc-page-link:hover { text-decoration: underline; }
+
+/* Скидання пароля кабінету клієнта */
+.pw-reset { margin: 10px 0; }
+.pw-reset-box { margin-top: 10px; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--accent); background: rgba(142, 216, 198, 0.14); max-width: 560px; }
+.pw-reset-box p { margin: 0 0 6px; }
+.pw-temp { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.pw-temp code { font-size: 20px; font-weight: 700; letter-spacing: 0.06em; padding: 4px 10px; border-radius: 8px; background: #fff; user-select: all; }
+.acc-pw { margin-top: 22px; }
+.acc-pw summary { cursor: pointer; font-weight: 600; color: var(--accent-text); }
+.acc-pw .acc-form { margin-top: 10px; }

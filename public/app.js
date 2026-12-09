@@ -691,6 +691,13 @@
 
   // Без входу: пояснення й кнопки «Увійти» / «Зареєструватися»
   function showLocked() {
+    // Увійшли тимчасовим паролем від адміністратора — чат відкриється, щойно клієнт задасть свій пароль
+    if (chat.mustChange) {
+      $('#chatBody').innerHTML = `<div class="chat-locked"><p>Спершу задайте свій пароль у кабінеті — після цього чат відкриється.</p>
+        <div class="chat-locked-btns"><button class="btn btn-primary small" type="button" data-acc="login">Відкрити кабінет</button></div></div>`;
+      $('#chatForm').hidden = true;
+      return;
+    }
     $('#chatBody').innerHTML = `<div class="chat-locked"><p>Чат з оператором — для зареєстрованих клієнтів.</p>
       <p>Увійдіть у кабінет або зареєструйтеся, щоб написати питання.</p>
       <div class="chat-locked-btns"><button class="btn btn-primary small" type="button" data-acc="login">Увійти</button><button class="btn btn-ghost small" type="button" data-acc="register">Зареєструватися</button></div></div>`;
@@ -763,7 +770,8 @@
   }
   // Увійшов чи вийшов з кабінету — перепідключаємо чат, щоб сервер побачив новий стан
   document.addEventListener('account:me', (e) => {
-    const key = e.detail ? e.detail.id || e.detail.phone || 'in' : null;
+    chat.mustChange = !!(e.detail && e.detail.mustChange);
+    const key = e.detail ? (e.detail.id || e.detail.phone || 'in') + (chat.mustChange ? ':temp' : '') : null;
     if (key === chat.accKey) return;
     const first = chat.accKey === undefined;
     chat.accKey = key;

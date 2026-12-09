@@ -1315,6 +1315,7 @@
       <div class="muted">${esc(c.phone)} · візитів: ${done}${noShows ? ` · не прийшов: ${noShows}` : ''} · усього записів: ${c.appointments.length}</div>
       <div class="muted">${c.account ? `Кабінет: зареєстрований ${esc(fmtUtcDate(c.account.since))}, Telegram ${c.account.telegram ? 'підключено' : 'не підключено'}, номер ${c.account.verified ? `підтверджено${c.account.verified_by && c.account.verified_by !== 'telegram' ? ` (${esc(c.account.verified_by)}, після дзвінка)` : ' через Telegram'}` : '<b>не підтверджено</b>'}${c.appointments.length ? '' : '. Ще жодного разу не записувався'}` : 'Кабінету на сайті немає'}</div>
       ${c.account && !c.account.verified && isSuper() ? `<p class="verify-note">Поки номер не підтверджено, клієнт не бачить своїх записів у кабінеті й не отримує знижку на перший візит. Клієнт може підтвердити номер сам через Telegram. Якщо Telegram немає — подзвоніть на ${esc(c.phone)} і, якщо відповіла та сама людина, натисніть кнопку. <button class="btn btn-ghost small" type="button" id="clientVerify">Номер підтверджено дзвінком</button></p>` : ''}
+      ${c.account && isSuper() ? `<div class="pw-reset"><button class="btn btn-ghost small" type="button" id="clientPwReset" data-hint="Паролі клієнтів сайт не зберігає (лише незворотний відбиток), тож побачити їх неможливо. Замість цього можна видати тимчасовий пароль: він діє 24 години, а після входу клієнт одразу задає свій.">Скинути пароль кабінету</button><div id="pwResetBox" aria-live="polite"></div></div>` : ''}
       <div class="toolbar client-actions">
         <button class="btn btn-primary small" type="button" id="clientBook">+ Записати</button>
         ${isSuper() ? '<button class="btn btn-ghost small danger" type="button" id="clientErase">Видалити клієнта</button>' : ''}
@@ -3240,6 +3241,20 @@ ${isSuper() ? `
         return notify('Витрату збережено');
       }
 
+      if (e.target.id === 'clientPwReset' && currentClient) {
+        if (!confirm('Скинути пароль кабінету цього клієнта?\n\nРобіть це лише на прохання самого клієнта: переконайтеся, що говорите з власником номера (наприклад, подзвоніть на цей номер).\n\nСтарий пароль перестане діяти, клієнта буде виведено з кабінету на всіх пристроях.')) return;
+        const r = await api('/api/admin/clients/' + currentClient + '/reset-password', { method: 'POST' });
+        $('#pwResetBox').innerHTML = `<div class="pw-reset-box">
+          <p>Тимчасовий пароль (показується лише зараз):</p>
+          <p class="pw-temp"><code id="pwTemp">${esc(r.password)}</code> <button class="btn btn-ghost small" type="button" id="pwCopy">Копіювати</button></p>
+          <p class="muted">Продиктуйте його клієнту або надішліть особисто. Діє ${r.hours} годин. Клієнт входить на сайті зі своїм номером і цим паролем, після чого одразу задає свій.</p></div>`;
+        notify('Тимчасовий пароль видано');
+        return;
+      }
+      if (e.target.id === 'pwCopy') {
+        try { await navigator.clipboard.writeText($('#pwTemp').textContent); notify('Скопійовано'); } catch { notify('Не вдалося скопіювати — виділіть пароль вручну', true); }
+        return;
+      }
       if (e.target.id === 'clientVerify' && currentClient) {
         if (!confirm('Ви подзвонили на цей номер і переконалися, що кабінет зареєструвала саме ця людина?')) return;
         await api('/api/admin/clients/' + currentClient + '/verify-phone', { method: 'POST' });

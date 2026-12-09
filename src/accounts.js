@@ -56,6 +56,10 @@ function createAccountTables(db) {
   const cols = db.prepare('PRAGMA table_info(accounts)').all().map((c) => c.name);
   if (!cols.includes('phone_verified_at')) db.exec('ALTER TABLE accounts ADD COLUMN phone_verified_at TEXT');
   if (!cols.includes('verified_by')) db.exec('ALTER TABLE accounts ADD COLUMN verified_by TEXT'); // telegram або хто з персоналу
+  // Пароль скинув адміністратор: клієнт входить тимчасовим паролем (діє добу) і одразу задає свій.
+  // Самих паролів сайт не зберігає — лише незворотний відбиток (scrypt), тож показати пароль неможливо навіть персоналу
+  if (!cols.includes('must_change_pw')) db.exec('ALTER TABLE accounts ADD COLUMN must_change_pw INTEGER NOT NULL DEFAULT 0');
+  if (!cols.includes('temp_pw_expires_at')) db.exec('ALTER TABLE accounts ADD COLUMN temp_pw_expires_at INTEGER');
 }
 
 function setupAccounts({ app, db, telegram, freeSlots, todayStr, isBookableDate, isTime, horizonDays, makeLimiter, notifyMaster, changeHours, notifyMasterOf = () => {}, live = () => {} }) {
@@ -79,11 +83,13 @@ function setupAccounts({ app, db, telegram, freeSlots, todayStr, isBookableDate,
     setCookie(res, token);
   }
 
-  function accountFromRequest(req) {
+  function accountFromRequest(req, opts = {}) {
     const token = cookieOf(req);
     if (!token) return null;
     const row = db.prepare(`SELECT a.* FROM account_sessions s JOIN accounts a ON a.id = s.account_id
                             WHERE s.token_hash = ? AND s.expires_at > ?`).get(sha(token), Date.now());
+    // Увійшли тимчасовим паролем від адміністратора — поки не задано свій, кабінет (записи, чат, фото, друзі) недоступний
+    if (row && row.must_change_pw && !opts.allowMustChange) return null;
     return row || null;
   }
 
@@ -136,8 +142,35 @@ function setupAccounts({ app, db, telegram, freeSlots, todayStr, isBookableDate,
       loginLimiter.hit(req.ip);
       return res.status(401).json({ error: 'Невірний номер або пароль' });
     }
+    if (acc.must_change_pw && (!acc.temp_pw_expires_at || acc.temp_pw_expires_at < Date.now())) {
+      return res.status(401).json({ error: 'Тимчасовий пароль застарів. Попросіть адміністратора скинути пароль ще раз' });
+    }
     openSession(res, acc.id);
-    res.json({ name: acc.name, phone: acc.phone, telegram: !!acc.tg_chat_id });
+    res.json({ name: acc.name, phone: acc.phone, telegram: !!acc.tg_chat_id, mustChange: !!acc.must_change_pw });
+  });
+
+  // Новий пароль: після тимчасового від адміністратора (старий не потрібен) або звичайна зміна в кабінеті (потрібен поточний).
+  // Інші входи в цей кабінет скасовуються, поточний лишається
+  app.post('/api/account/password', (req, res) => {
+    const acc = accountFromRequest(req, { allowMustChange: true });
+    if (!acc) return res.status(401).json({ error: 'Увійдіть в кабінет' });
+    const password = String(req.body?.password ?? '');
+    if (password.length < 8 || password.length > 100) return res.status(400).json({ error: 'Пароль: від 8 до 100 символів' });
+    if (!acc.must_change_pw) {
+      if (loginLimiter.blocked(req.ip)) return res.status(429).json({ error: `Забагато спроб. Спробуйте через ${loginLimiter.minutesLeft(req.ip)} хв` });
+      if (!checkPassword(String(req.body?.current ?? ''), acc.pass_hash)) {
+        loginLimiter.hit(req.ip);
+        return res.status(400).json({ error: 'Поточний пароль невірний' });
+      }
+    } else if (checkPassword(password, acc.pass_hash)) {
+      return res.status(400).json({ error: 'Новий пароль має відрізнятися від тимчасового' });
+    }
+    const token = cookieOf(req);
+    db.transaction(() => {
+      db.prepare('UPDATE accounts SET pass_hash = ?, must_change_pw = 0, temp_pw_expires_at = NULL WHERE id = ?').run(hashPassword(password), acc.id);
+      db.prepare('DELETE FROM account_sessions WHERE account_id = ? AND token_hash != ?').run(acc.id, sha(token || ''));
+    })();
+    res.json({ ok: true });
   });
 
   app.post('/api/account/logout', (req, res) => {
@@ -148,8 +181,9 @@ function setupAccounts({ app, db, telegram, freeSlots, todayStr, isBookableDate,
   });
 
   app.get('/api/account/me', (req, res) => {
-    const acc = accountFromRequest(req);
+    const acc = accountFromRequest(req, { allowMustChange: true });
     if (!acc) return res.status(401).json({ error: 'Увійдіть в кабінет' });
+    if (acc.must_change_pw) return res.json({ name: acc.name, phone: acc.phone, mustChange: true });
     // Запрошений друг, який ще не був у нас: кабінет показує його знижку на перший візит (без імені того, хто запросив:
     // номер при реєстрації не підтверджується, тож чуже ім'я не розкриваємо)
     const first = discountPct(db), extra = friendPct(db);
@@ -336,12 +370,32 @@ function setupAccounts({ app, db, telegram, freeSlots, todayStr, isBookableDate,
     res.json({ ok: true });
   });
 
+  // Адміністратор скидає пароль кабінету (клієнт без Telegram забув пароль): тимчасовий пароль показується персоналу
+  // один раз і ніде не зберігається відкритим текстом. Діє 24 години; після входу клієнт одразу задає свій пароль.
+  // Усі попередні входи в цей кабінет скасовуються. Номер це не підтверджує
+  const TEMP_PW_HOURS = 24;
+  const TEMP_ALPHABET = 'abcdefghjkmnpqrstuvwxyz23456789'; // без 0/o, 1/l/i — щоб легко продиктувати
+  function staffResetPassword(key) {
+    const acc = db.prepare('SELECT id FROM accounts WHERE phone_key = ?').get(key);
+    if (!acc) return null;
+    let raw = '';
+    for (let i = 0; i < 10; i++) raw += TEMP_ALPHABET[crypto.randomInt(0, TEMP_ALPHABET.length)];
+    const temp = raw.slice(0, 5) + '-' + raw.slice(5);
+    db.transaction(() => {
+      db.prepare('UPDATE accounts SET pass_hash = ?, must_change_pw = 1, temp_pw_expires_at = ? WHERE id = ?')
+        .run(hashPassword(temp), Date.now() + TEMP_PW_HOURS * 3600000, acc.id);
+      db.prepare('DELETE FROM account_sessions WHERE account_id = ?').run(acc.id);
+      db.prepare("DELETE FROM account_codes WHERE kind IN ('reset', 'vreset') AND key = ?").run(key);
+    })();
+    return { password: temp, hours: TEMP_PW_HOURS };
+  }
+
   // Персонал підтверджує номер після дзвінка (для клієнтів без Telegram)
   function verifyByStaff(key, actor) {
     return db.prepare("UPDATE accounts SET phone_verified_at = datetime('now'), verified_by = ? WHERE phone_key = ? AND phone_verified_at IS NULL").run(String(actor || 'персонал').slice(0, 80), key).changes;
   }
 
-  return { linkTelegram, accountFromRequest, verifyStart, verifyContact, verifyByStaff };
+  return { linkTelegram, accountFromRequest, verifyStart, verifyContact, verifyByStaff, staffResetPassword };
 }
 
 module.exports = { setupAccounts, createAccountTables, hashPassword, checkPassword, last9, CHANGE_HOUR_OPTIONS };

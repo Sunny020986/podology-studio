@@ -137,8 +137,26 @@
     </form>`;
 
   // ----- Кабінет клієнта -----
+  // Увійшли тимчасовим паролем від адміністратора: спершу свій пароль, потім кабінет
+  function renderSetPassword() {
+    body.innerHTML = `
+      <form class="acc-form" id="setPwForm">
+        <h3 class="acc-h" style="margin-top:0">Задайте свій пароль</h3>
+        <p class="muted">Ви увійшли тимчасовим паролем від адміністратора. Придумайте свій пароль (від 8 символів) — тимчасовий після цього перестане діяти.</p>
+        <label class="step-label" for="spNew">Новий пароль</label>
+        <input class="input" id="spNew" name="password" type="password" autocomplete="new-password" minlength="8" maxlength="100" required>
+        <label class="step-label" for="spNew2">Повторіть пароль</label>
+        <input class="input" id="spNew2" name="password2" type="password" autocomplete="new-password" minlength="8" maxlength="100" required>
+        <p class="acc-msg" id="spMsg" role="status"></p>
+        <button class="btn btn-primary btn-block" type="submit">Зберегти пароль</button>
+        <button class="btn btn-ghost small" type="button" data-act="logout">Вийти</button>
+      </form>`;
+    $('#spNew').focus();
+  }
+
   async function renderHome() {
     const me = state.me;
+    if (me.mustChange) return renderSetPassword();
     body.innerHTML = `
       <div class="acc-hello">
         <p>Вітаю, <b>${esc(me.name)}</b>.<br><span class="muted">Телефон: ${esc(me.phone)}</span></p>
@@ -161,7 +179,18 @@
       <h3 class="acc-h">Фото й відео для майстра</h3>
       <div id="accVideos"><p class="muted">Завантажую…</p></div>
       <h3 class="acc-h">Мої записи</h3>
-      <ul class="acc-list" id="apptList"><li class="muted">Завантажую…</li></ul>`;
+      <ul class="acc-list" id="apptList"><li class="muted">Завантажую…</li></ul>
+      <details class="acc-pw">
+        <summary>Змінити пароль</summary>
+        <form class="acc-form" id="changePwForm">
+          <label class="step-label" for="cpCur">Поточний пароль</label>
+          <input class="input" id="cpCur" name="current" type="password" autocomplete="current-password" maxlength="100" required>
+          <label class="step-label" for="cpNew">Новий пароль (від 8 символів)</label>
+          <input class="input" id="cpNew" name="password" type="password" autocomplete="new-password" minlength="8" maxlength="100" required>
+          <p class="acc-msg" id="cpMsg" role="status"></p>
+          <button class="btn btn-ghost small" type="submit">Змінити пароль</button>
+        </form>
+      </details>`;
     if (window.FriendInvite && me.verified) window.FriendInvite.mount($('#accFriend'), {});
     loadVideos();
     await loadAppointments();
@@ -497,13 +526,23 @@
         const r = await api('/api/account/reset/request', { method: 'POST', body: { phone: state.resetPhone } });
         return setMsg('xMsg', r.message, true);
       }
+      if (f.id === 'setPwForm') {
+        if (v('password') !== v('password2')) return setMsg('spMsg', 'Паролі не збігаються');
+        await api('/api/account/password', { method: 'POST', body: { password: v('password') } });
+        return refresh();
+      }
+      if (f.id === 'changePwForm') {
+        await api('/api/account/password', { method: 'POST', body: { current: v('current'), password: v('password') } });
+        f.reset();
+        return setMsg('cpMsg', 'Пароль змінено. На інших пристроях потрібно буде увійти знову.', true);
+      }
       if (f.id === 'resetConfirmForm') {
         await api('/api/account/reset/confirm', { method: 'POST', body: { phone: v('phone') || state.resetPhone || ($('#cPhone') || {}).value || '', code: v('code'), password: v('password') } });
         state.authTab = 'login';
         return renderAuth();
       }
     } catch (err) {
-      const msgId = { loginForm: 'lMsg', registerForm: 'rMsg', resetRequestForm: 'xMsg', resetConfirmForm: 'x2Msg' }[f.id];
+      const msgId = { loginForm: 'lMsg', registerForm: 'rMsg', resetRequestForm: 'xMsg', resetConfirmForm: 'x2Msg', setPwForm: 'spMsg', changePwForm: 'cpMsg' }[f.id];
       setMsg(msgId, err.message);
     }
   });

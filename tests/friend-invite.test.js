@@ -168,10 +168,19 @@ test('друг лише за контактом: знижка на перший 
   const b = await srv.req('POST', '/api/appointments', { body: { serviceId: other.id, date: s.date, time: s.slots[0], name: 'Друг Сам Запишеться', phone: friendPhone, masterId: M.id } });
   assert.equal(b.status, 201, b.text);
   assert.deepEqual({ k: b.body.price.kind, f: b.body.price.final }, { k: 'invited', f: 300 });
-  // Друга записують одразу на непозначену послугу — теж зі знижкою
-  const s2 = (await srv.req('GET', `/api/next-slot?serviceId=${other.id}&masterId=${M.id}`)).body;
-  const r2 = await srv.req('POST', '/api/appointments', { body: { serviceId: svc, date: (await twoSlots()).date, time: (await twoSlots()).a, name: 'Ще Запрошує', phone: phone(), masterId: M.id,
-    friend: { mode: 'book', name: 'Друг Одразу', phone: phone(), serviceId: other.id, date: s2.date, time: s2.slots[s2.slots.length - 1], masterId: M.id } } });
+  // Друга записують одразу на непозначену послугу — теж зі знижкою.
+  // Друга — на інший день, ніж того, хто запрошує: інакше ввечері (коли вільного часу мало) їхній час може перетнутися
+  const main = await twoSlots();
+  let fr = null;
+  for (let i = 1; i <= 21 && !fr; i++) {
+    const d = new Date(main.date + 'T12:00:00'); d.setDate(d.getDate() + i);
+    const ds = [d.getFullYear(), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0')].join('-');
+    const sl = (await srv.req('GET', `/api/slots?serviceId=${other.id}&date=${ds}&masterId=${M.id}`)).body.slots || [];
+    if (sl.length) fr = { date: ds, time: sl[sl.length - 1] };
+  }
+  assert.ok(fr, 'є вільний час для друга');
+  const r2 = await srv.req('POST', '/api/appointments', { body: { serviceId: svc, date: main.date, time: main.a, name: 'Ще Запрошує', phone: phone(), masterId: M.id,
+    friend: { mode: 'book', name: 'Друг Одразу', phone: phone(), serviceId: other.id, date: fr.date, time: fr.time, masterId: M.id } } });
   assert.equal(r2.status, 201, r2.text);
   assert.equal(r2.body.friends[0].price.kind, 'invited');
 });

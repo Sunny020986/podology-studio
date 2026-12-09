@@ -1171,6 +1171,16 @@ app.get('/api/admin/clients.csv', (req, res) => {
 });
 
 // Підтвердити номер кабінету вручну (клієнт без Telegram, після дзвінка на цей номер). Лише суперадмін
+// Скинути пароль кабінету (клієнт без Telegram забув пароль). Лише суперадмін. Тимчасовий пароль у відповіді —
+// єдиний раз, коли його видно; ні в базі, ні в журналі дій відкритим текстом його немає
+app.post('/api/admin/clients/:key/reset-password', (req, res) => {
+  if (req.role !== 'super') return res.status(403).json({ error: 'Недостатньо прав' });
+  if (!isClientKey(req.params.key)) return res.status(400).json({ error: 'Некоректний клієнт' });
+  const r = accounts.staffResetPassword(req.params.key);
+  if (!r) return res.status(404).json({ error: 'У клієнта немає кабінету' });
+  res.set('Cache-Control', 'no-store').json(r);
+});
+
 app.post('/api/admin/clients/:key/verify-phone', (req, res) => {
   if (req.role !== 'super') return res.status(403).json({ error: 'Недостатньо прав' });
   const key = req.params.key;

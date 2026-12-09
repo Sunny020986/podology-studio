@@ -1120,6 +1120,22 @@
     await loadClients();
   }
 
+  // Повне видалення клієнта (картка клієнта або «Видалити» в архіві): що буде видалено + підтвердження 4 цифрами.
+  // Лише власник і адміністратори (сервер теж перевіряє). Повертає true, якщо видалено.
+  async function eraseClient(key) {
+    const p = await api('/api/admin/clients/' + key + '/erase-preview');
+    const parts = [`записів — ${p.appointments}` + (p.future ? ` (з них майбутніх — ${p.future})` : ''), `фото стоп — ${p.photos}`, p.videos ? `відео — ${p.videos}` : '',
+      `відгуків — ${p.reviews}`, `заявок у черзі — ${p.waitlist}`, p.account ? 'кабінет клієнта' : '', p.chats ? 'чат з оператором' : '', p.note ? 'нотатка' : ''].filter(Boolean);
+    const typed = prompt(`Видалити всі дані клієнта «${p.name}»?\n\nБуде видалено: ${parts.join(', ')}.\n` +
+      'Скасувати це неможливо. У резервних копіях дані зникнуть, коли старі копії видаляться (зазвичай через 30 днів). ' +
+      'Анонімний чат на сайті й імена в сертифікатах видаляються окремо.\n\nЩоб підтвердити, введіть останні 4 цифри телефону клієнта:');
+    if (typed === null) return false;
+    if (typed.trim() !== key.slice(-4)) { notify('Цифри не збігаються — клієнта не видалено', true); return false; }
+    await api('/api/admin/clients/' + key, { method: 'DELETE', body: { confirm: typed.trim() } });
+    notify('Дані клієнта видалено');
+    return true;
+  }
+
   async function loadClients() {
     const q = clientQuery;
     const list = await api('/api/admin/clients?q=' + encodeURIComponent(q) + (clientsArchived ? '&archived=1' : ''));
@@ -1134,7 +1150,8 @@
           <td>${fmtDate(c.next_visit)}</td>
           <td>${c.has_note ? 'є' : '—'}</td>
           <td>${!isSuper() ? '' : c.archived
-            ? '<button class="btn btn-ghost small" type="button" data-restore="' + c.key + '">Повернути</button>'
+            ? '<span class="row-actions"><button class="btn btn-ghost small" type="button" data-restore="' + c.key + '">Повернути</button>' +
+              '<button class="btn btn-ghost small danger" type="button" data-erase-client="' + c.key + '">Видалити</button></span>'
             : '<button class="btn btn-ghost small" type="button" data-archive-client="' + c.key + '">В архів</button>'}</td>
         </tr>`).join('')
       : `<tr><td colspan="8" class="muted">${q ? 'Нікого не знайдено.' : clientsArchived ? 'В архіві нікого немає.' : 'Активних клієнтів немає. Нові зʼявляться після запису чи реєстрації в кабінеті, решта може бути в архіві.'}</td></tr>`;
@@ -2986,6 +3003,10 @@ ${isSuper() ? `
         notify('Клієнта перенесено в архів');
         return await loadClients();
       }
+      if (e.target.dataset.eraseClient) {
+        if (await eraseClient(e.target.dataset.eraseClient)) await loadClients();
+        return;
+      }
       if (e.target.dataset.restore) {
         await api('/api/admin/clients/' + e.target.dataset.restore + '/restore', { method: 'POST' });
         notify('Клієнта повернуто з архіву');
@@ -3073,17 +3094,7 @@ ${isSuper() ? `
         return await renderClient(currentClient);
       }
       if (e.target.id === 'clientErase' && currentClient) {
-        const key = currentClient;
-        const p = await api('/api/admin/clients/' + key + '/erase-preview');
-        const parts = [`записів — ${p.appointments}` + (p.future ? ` (з них майбутніх — ${p.future})` : ''), `фото стоп — ${p.photos}`, p.videos ? `відео — ${p.videos}` : '',
-          `відгуків — ${p.reviews}`, `заявок у черзі — ${p.waitlist}`, p.account ? 'кабінет клієнта' : '', p.chats ? 'чат з оператором' : '', p.note ? 'нотатка' : ''].filter(Boolean);
-        const typed = prompt(`Видалити всі дані клієнта «${p.name}»?\n\nБуде видалено: ${parts.join(', ')}.\n` +
-          'Скасувати це неможливо. У резервних копіях дані зникнуть, коли старі копії видаляться (зазвичай через 30 днів). ' +
-          'Анонімний чат на сайті й імена в сертифікатах видаляються окремо.\n\nЩоб підтвердити, введіть останні 4 цифри телефону клієнта:');
-        if (typed === null) return;
-        if (typed.trim() !== key.slice(-4)) return notify('Цифри не збігаються — клієнта не видалено', true);
-        await api('/api/admin/clients/' + key, { method: 'DELETE', body: { confirm: typed.trim() } });
-        notify('Дані клієнта видалено');
+        if (!(await eraseClient(currentClient))) return;
         currentClient = null;
         currentClientData = null;
         return show('clients');

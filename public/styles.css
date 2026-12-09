@@ -1176,3 +1176,19 @@ tr.wait-new td { background: rgba(229, 57, 53, 0.06); }
 .count-badge.pulse-alert { animation: badge-pulse 1.6s ease-in-out infinite; }
 @keyframes badge-pulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(229, 72, 77, 0.55); } 50% { box-shadow: 0 0 0 6px rgba(229, 72, 77, 0); } }
 @media (prefers-reduced-motion: reduce) { .live-toast.attention, .count-badge.pulse-alert { animation: none; } }
+
+/* Статистика: порівняння з минулим місяцем, теплова таблиця, кроки запису */
+.stat-delta { margin-top: 6px; font-size: 13px; font-weight: 600; }
+.stat-delta.up { color: #1f8a4c; }
+.stat-delta.down { color: #c4302b; }
+.stat-delta.flat { color: var(--muted, #777); font-weight: 500; }
+.heat-wrap { overflow-x: auto; max-width: 100%; }
+.heat { display: grid; grid-template-columns: 30px repeat(var(--cols), minmax(26px, 34px)); gap: 3px; font-size: 12px; width: max-content; }
+.heat-h, .heat-d { font-weight: 600; color: var(--muted, #666); text-align: center; align-self: center; }
+.heat-c { height: 28px; display: flex; align-items: center; justify-content: center; border-radius: 5px; background: rgba(47, 138, 115, calc(0.06 + var(--a) * 0.84)); color: #10332a; }
+.funnel { display: grid; gap: 6px; max-width: 720px; }
+.funnel-row { display: grid; grid-template-columns: minmax(0, 180px) minmax(0, 1fr) auto; gap: 10px; align-items: center; }
+.funnel-bar { height: 14px; background: rgba(0, 0, 0, 0.05); border-radius: 7px; overflow: hidden; }
+.funnel-bar span { display: block; height: 100%; background: var(--accent); }
+.funnel-num { font-weight: 600; white-space: nowrap; }
+@media (max-width: 560px) { .funnel-row { grid-template-columns: 1fr auto; } .funnel-bar { grid-column: 1 / -1; order: 3; } }

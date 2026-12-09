@@ -1,12 +1,32 @@
 (() => {
   const $ = (s) => document.querySelector(s);
   // Статистика відвідувань: адреса сторінки й сайт, з якого прийшли (без cookie, див. /privacy)
+  const beacon = (obj) => {
+    try {
+      const body = JSON.stringify(obj);
+      if (!navigator.sendBeacon || !navigator.sendBeacon('/api/visit', new Blob([body], { type: 'application/json' }))) {
+        fetch('/api/visit', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body, keepalive: true }).catch(() => {});
+      }
+    } catch { /* статистика не важливіша за сайт */ }
+  };
+  beacon({ path: location.pathname, ref: document.referrer || '' });
+  // «Відкрив форму»: форма запису з'явилась на екрані хоча б на третину
   try {
-    const body = JSON.stringify({ path: location.pathname, ref: document.referrer || '' });
-    if (!navigator.sendBeacon || !navigator.sendBeacon('/api/visit', new Blob([body], { type: 'application/json' }))) {
-      fetch('/api/visit', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body, keepalive: true }).catch(() => {});
+    const bf = document.getElementById('booking');
+    if (bf && 'IntersectionObserver' in window) {
+      const io = new IntersectionObserver((es) => { if (es.some((x) => x.isIntersecting)) { step('form'); io.disconnect(); } }, { threshold: 0.3 });
+      io.observe(bf);
     }
-  } catch { /* статистика не важливіша за сайт */ }
+  } catch { /* без кроку «форма» */ }
+  // Звідки прийшли вперше в цій вкладці — піде разом із записом (для «Джерело → запис»)
+  let visitRef = '';
+  try {
+    visitRef = sessionStorage.getItem('visitRef');
+    if (visitRef === null) { visitRef = document.referrer || ''; sessionStorage.setItem('visitRef', visitRef); }
+  } catch { visitRef = document.referrer || ''; }
+  // Кроки запису (кожен — один раз за відкриття сторінки): форма → послуга → час → записався
+  const stepsSent = new Set();
+  const step = (name) => { if (stepsSent.has(name)) return; stepsSent.add(name); beacon({ step: name }); };
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   // Орієнтовна ціна текстом має пріоритет; інакше число з адмінки; 0 означає «ціна уточнюється»
   const priceText = (s) => (s.price_note ? s.price_note : s.price_uah > 0 ? `${s.price_uah} грн` : 'ціна уточнюється');
@@ -136,6 +156,7 @@
       if (s) { state.serviceId = s.id; $('#serviceSearch').value = s.name; }
     }
     state.masterId = String(m.id);
+    step('service');
     pickNearestDate();
     $('#booking').scrollIntoView({ behavior: 'smooth' });
   });
@@ -442,6 +463,7 @@
     const card = e.target.closest('[data-id]');
     if (!card) return;
     state.serviceId = Number(card.dataset.id);
+    step('service');
     $('#serviceSearch').value = card.querySelector('.service-name')?.textContent ?? '';
     pickNearestDate();
     $('#booking').scrollIntoView({ behavior: 'smooth' });
@@ -469,6 +491,7 @@
     const s = state.services.find((x) => x.id === id);
     if (!s) return;
     serviceInput.value = s.name;
+    step('service');
     if (s.id === state.serviceId) return;
     state.serviceId = s.id;
     pickNearestDate();
@@ -506,6 +529,8 @@
     const btn = e.target.closest('.slot');
     if (!btn) return;
     state.time = btn.dataset.time;
+    step('service'); // час обирають для якоїсь послуги, навіть якщо її не міняли
+    step('time');
     document.querySelectorAll('.slot').forEach((x) => x.classList.toggle('selected', x === btn));
     updateSummary();
   });
@@ -550,6 +575,7 @@
       comment: $('#commentInput').value,
       masterId: state.masterId ? Number(state.masterId) : undefined,
       extraServiceIds: state.extra && state.extra.length ? state.extra : undefined,
+      visitRef,
     };
     if (friendList && $('#frOn').checked && !$('#friendInline').hidden) {
       const err = friendList.error();
@@ -585,6 +611,7 @@
     msg.className = 'msg ok';
     const dur = totalDuration();
     const span = dur ? `${data.time}–${addMin(data.time, dur)} (триває ${durText(dur)})` : `о ${data.time}`;
+    step('booked');
     msg.textContent = `Дякуємо! Ви записані: ${data.service}${data.master && state.masters.length > 1 ? ', майстер ' + data.master : ''}, ${fmtDate(data.date)}, ${span}. Номер запису: ${data.id}.`;
     const pr = data.price;
     if (pr && pr.full) {

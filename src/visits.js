@@ -22,6 +22,12 @@ function createVisitTables(db) {
       n      INTEGER NOT NULL DEFAULT 0,
       PRIMARY KEY (date, source)
     );
+    CREATE TABLE IF NOT EXISTS funnel_daily (
+      date TEXT NOT NULL,
+      step TEXT NOT NULL,
+      n    INTEGER NOT NULL DEFAULT 0,
+      PRIMARY KEY (date, step)
+    );
     CREATE TABLE IF NOT EXISTS visit_seen (
       date  TEXT NOT NULL,
       hash  TEXT NOT NULL,
@@ -33,6 +39,8 @@ function createVisitTables(db) {
   // Звідки запис: 'site' — сайт і кабінет, 'admin' — персонал (для частки записів серед відвідувачів)
   const cols = db.prepare('PRAGMA table_info(appointments)').all().map((c) => c.name);
   if (!cols.includes('source')) db.exec('ALTER TABLE appointments ADD COLUMN source TEXT');
+  // З якого сайту прийшов відвідувач, що записався (google, instagram, напряму) — для «Джерело → запис»
+  if (!cols.includes('visit_source')) db.exec('ALTER TABLE appointments ADD COLUMN visit_source TEXT');
 }
 
 // Адреса сторінки: лише шлях без параметрів; поради — однією групою, щоб не роздувати таблицю
@@ -85,16 +93,43 @@ function setupVisits({ app, db, todayStr, sha }) {
     }
   });
 
+  // Кроки запису: відкрив форму → обрав послугу → обрав час → записався. Кожен крок — один раз на відвідувача за день
+  const STEPS = ['form', 'service', 'time', 'booked'];
+  const recordStep = db.transaction((date, hash, step) => {
+    const key = 'step:' + step;
+    if (db.prepare('SELECT 1 FROM visit_seen WHERE date = ? AND hash = ? AND path = ?').get(date, hash, key)) return;
+    db.prepare('INSERT INTO visit_seen (date, hash, path, views) VALUES (?, ?, ?, 1)').run(date, hash, key);
+    db.prepare('INSERT INTO funnel_daily (date, step, n) VALUES (?, ?, 1) ON CONFLICT(date, step) DO UPDATE SET n = n + 1').run(date, step);
+  });
+
   app.post('/api/visit', (req, res) => {
     res.status(204).end(); // відповідь одразу: відвідувачеві нічого чекати
     const ua = String(req.headers['user-agent'] || '');
     if (!ua || BOT_RE.test(ua)) return;
+    if (req.body?.step !== undefined) {
+      const step = String(req.body.step);
+      if (!STEPS.includes(step)) return;
+      try { recordStep(todayStr(), sha(daySalt() + '|' + req.ip + '|' + ua), step); } catch (e) { console.error('Кроки запису:', e.message); }
+      return;
+    }
     const p = normPath(req.body?.path);
     if (!p) return;
     const host = String(req.get('host') || '').split(':')[0].replace(/^www\./, '').toLowerCase();
     const source = req.body?.ref ? refSource(req.body.ref, host) : 'напряму';
     try { record(todayStr(), sha(daySalt() + '|' + req.ip + '|' + ua), p, source); } catch (e) { console.error('Відвідування:', e.message); }
   });
+
+  // Джерело → запис: відвідувачі з кожного джерела й скільки з них записались
+  function sourcesWithBookings(from) {
+    const map = new Map();
+    for (const r of db.prepare('SELECT source, SUM(n) AS n FROM visits_ref WHERE date >= ? GROUP BY source').all(from)) map.set(r.source, { source: r.source, n: r.n, bookings: 0 });
+    for (const r of db.prepare("SELECT COALESCE(visit_source, 'невідомо') AS source, COUNT(*) AS n FROM appointments WHERE source = 'site' AND date(created_at) >= ? GROUP BY 1").all(from)) {
+      const x = map.get(r.source) || { source: r.source, n: 0, bookings: 0 };
+      x.bookings = r.n;
+      map.set(r.source, x);
+    }
+    return [...map.values()].sort((a, b) => b.bookings - a.bookings || b.n - a.n).slice(0, 12);
+  }
 
   // Лише власник і адміністратори. Реєструється після перевірки входу (registerAdmin)
   const registerAdmin = () => app.get('/api/admin/visits', (req, res) => {
@@ -123,10 +158,16 @@ function setupVisits({ app, db, todayStr, sha }) {
       week: period(7),
       total: period(days),
       pages: db.prepare("SELECT path, SUM(views) AS views, SUM(uniques) AS uniques FROM visits_daily WHERE path != '*' AND date >= ? GROUP BY path ORDER BY uniques DESC LIMIT 10").all(from),
-      sources: db.prepare('SELECT source, SUM(n) AS n FROM visits_ref WHERE date >= ? GROUP BY source ORDER BY n DESC LIMIT 10').all(from),
+      sources: sourcesWithBookings(from),
+      funnel: STEPS.map((step) => ({ step, n: db.prepare('SELECT COALESCE(SUM(n), 0) AS n FROM funnel_daily WHERE step = ? AND date >= ?').get(step, from).n })),
     });
   });
-  return { registerAdmin };
+  // Джерело для запису з сайту: адреса сайту, з якого відвідувач уперше прийшов у цій вкладці (sessionStorage на сайті)
+  const sourceOf = (ref, req) => {
+    const host = String(req.get('host') || '').split(':')[0].replace(/^www\./, '').toLowerCase();
+    return ref ? (refSource(ref, host) || 'напряму') : 'напряму';
+  };
+  return { registerAdmin, sourceOf };
 }
 
 module.exports = { createVisitTables, setupVisits, normPath, refSource };

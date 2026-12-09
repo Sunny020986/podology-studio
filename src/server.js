@@ -6,6 +6,7 @@ const crypto = require('crypto');
 const { WebSocketServer } = require('ws');
 const { openDb, DB_PATH } = require('./db');
 const { createVisitTables, setupVisits } = require('./visits');
+const { setupStatsExtra } = require('./stats-extra');
 const { createTelegram } = require('./telegram');
 const { setupAccounts, CHANGE_HOUR_OPTIONS } = require('./accounts');
 const { setupReviews } = require('./reviews');
@@ -480,9 +481,14 @@ function publicBook(body, ip, { commentPrefix = '', ownerCheck = null, defer = n
 // Запис з сайту. friends (необов'язково, до 5) — «Приведи друга»: [{ mode: 'book' | 'lead', name, phone, serviceId, date, time }].
 // Дані друзів перевіряються ДО запису клієнта: якщо з кимось щось не так, не записується ніхто, клієнт виправляє форму.
 // Якщо друга не вдалося записати вже після (наприклад, час щойно зайняли), клієнт записаний, у friends[i].ok = false.
+// З якого сайту прийшов відвідувач, що записався (для «Джерело → запис» у статистиці)
+function setVisitSource(id, req) {
+  if (!id) return;
+  try { db.prepare('UPDATE appointments SET visit_source = ? WHERE id = ?').run(visits.sourceOf(String(req.body?.visitRef ?? '').slice(0, 500), req), id); } catch { /* статистика не важливіша за запис */ }
+}
 app.post('/api/appointments', (req, res) => {
   const list = friendInvites.asList(req.body?.friends ?? req.body?.friend);
-  if (!list.length) { const r = publicBook(req.body, req.ip); return res.status(r.status).json(r.body); }
+  if (!list.length) { const r = publicBook(req.body, req.ip); if (r.status === 201) setVisitSource(r.body.id, req); return res.status(r.status).json(r.body); }
   const ref = { phone: String(req.body?.phone ?? '').trim(), name: String(req.body?.name ?? '').trim() };
   const bad = friendInvites.checkMany(ref, list);
   if (bad) return res.status(bad.status).json({ error: bad.error, friendError: true });
@@ -508,6 +514,7 @@ app.post('/api/appointments', (req, res) => {
   }
   effects.forEach((fn) => fn());
   r.body.friends = friends;
+  setVisitSource(r.body.id, req);
   res.status(201).json(r.body);
 });
 
@@ -562,6 +569,7 @@ setupAdminUsers({
 friendInvites.registerAdmin(); // «Друзі клієнтів» — після перевірки входу
 clientVideos.registerAdmin(); // «Відео» — після перевірки входу
 visits.registerAdmin(); // «Статистика» → «Відвідування сайту» — після перевірки входу
+setupStatsExtra({ app, db, todayStr, addDays, weekdayOf, nowMin, telegram }).registerAdmin(); // повторні клієнти, пікові години, знижки; тижневий звіт
 
 // Який майстер у запиті: майстер — завжди він сам; суперадмін — обраний через masterId (або всі, якщо не обрано)
 const scopeMaster = (req) => {

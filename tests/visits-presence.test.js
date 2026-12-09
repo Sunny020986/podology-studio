@@ -35,7 +35,8 @@ test('відвідування: перегляди й унікальні від�
   const v = (await srv.req('GET', '/api/admin/visits', { token: srv.ADMIN })).body;
   assert.equal(v.series.length, 30);
   assert.deepEqual(v.today, { uniques: 2, views: 4, bookings: 1 }, 'два браузери, 4 перегляди, 1 запис із сайту (ручний не рахується)');
-  assert.deepEqual(v.sources.map((s) => [s.source, s.n]).sort(), [['google', 1], ['instagram', 1]]);
+  // Запис із сайту без джерела — «напряму»; відвідувачі за джерелами
+  assert.deepEqual(v.sources.map((s) => [s.source, s.n, s.bookings]).sort(), [['google', 1, 0], ['instagram', 1, 0], ['напряму', 0, 1]]);
   const pages = Object.fromEntries(v.pages.map((p) => [p.path, [p.uniques, p.views]]));
   assert.deepEqual(pages['/'], [2, 3]);
   assert.deepEqual(pages['/privacy'], [1, 1]);

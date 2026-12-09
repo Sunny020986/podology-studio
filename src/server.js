@@ -417,6 +417,11 @@ const clientVideos = setupClientVideos({
   accountFromRequest: (req) => accounts.accountFromRequest(req),
   notifyStaff: (t, masterId) => { telegram.notifyMaster(t); if (masterId) notifyMasterOf(masterId, t); },
   staffName: (req) => (req.actor && req.actor.kind !== 'owner' ? req.actor.name : 'Адміністратор'),
+  // Сигнал в адмінку: адміністраторам — завжди, майстрам — адресоване їм або «будь-якому майстру»
+  liveStaff: (masterId, obj) => staffSockets.forEach((s) => {
+    if (s.meta.role === 'master' && masterId && s.meta.masterId !== masterId) return;
+    if (staffStillValid(s)) send(s, obj);
+  }),
 });
 const accounts = setupAccounts({
   app, db, telegram, freeSlots, todayStr, isBookableDate, isTime,
@@ -1355,7 +1360,20 @@ app.get('/api/admin/conversations', (req, res) => {
 });
 
 app.get('/api/admin/conversations/:id/messages', (req, res) => {
+  markChatSeen(req.params.id); // діалог відкрили — повідомлення прочитані
   res.json(messagesOf(req.params.id));
+});
+// Непрочитані повідомлення клієнтів (сигнал на вкладці «Чат») і позначка «прочитано», коли діалог відкритий
+function markChatSeen(convId) {
+  db.prepare('UPDATE conversations SET staff_seen_msg_id = COALESCE((SELECT MAX(id) FROM messages WHERE conversation_id = ?), 0) WHERE id = ?').run(convId, convId);
+}
+const chatUnread = () => db.prepare(`SELECT COUNT(*) AS n FROM conversations c
+  WHERE EXISTS (SELECT 1 FROM messages m WHERE m.conversation_id = c.id AND m.sender = 'client' AND m.id > c.staff_seen_msg_id)`).get().n;
+app.get('/api/admin/chat/unread', (req, res) => res.json({ count: chatUnread() }));
+app.post('/api/admin/conversations/:id/seen', (req, res) => {
+  markChatSeen(req.params.id);
+  notifyAdmins({ type: 'chat_seen', conversationId: req.params.id }); // в інших вікнах адмінки сигнал теж гасне
+  res.json({ ok: true, count: chatUnread() });
 });
 
 // Видалення одного повідомлення з діалогу: зникає і в адмінці, і в чаті відвідувача (якщо він відкритий). Скасувати не можна.
@@ -1397,7 +1415,8 @@ app.delete('/api/admin/conversations/:id', (req, res) => {
 function listConversations() {
   return db
     .prepare(`SELECT c.id, c.last_message_at, acc.name AS client_name, acc.phone AS client_phone, (acc.phone_verified_at IS NOT NULL) AS client_verified,
-                     (SELECT body FROM messages m WHERE m.conversation_id = c.id ORDER BY m.id DESC LIMIT 1) AS last_body
+                     (SELECT body FROM messages m WHERE m.conversation_id = c.id ORDER BY m.id DESC LIMIT 1) AS last_body,
+                     (SELECT COUNT(*) FROM messages m WHERE m.conversation_id = c.id AND m.sender = 'client' AND m.id > c.staff_seen_msg_id) AS unread
               FROM conversations c LEFT JOIN accounts acc ON acc.id = c.account_id ORDER BY c.last_message_at DESC LIMIT 200`)
     .all();
 }
@@ -1636,7 +1655,7 @@ function handleClient(ws, msg) {
     (clients.get(id) || new Set()).forEach((c) => send(c, { type: 'message', message })); // і в інших вкладках клієнта
     const who = db.prepare('SELECT name, phone FROM accounts WHERE id = ?').get(accId);
     telegram.newChatMessage(id, body, who ? `${who.name}, ${who.phone}` : '');
-    notifyAdmins({ type: 'message', conversationId: id, message });
+    notifyAdmins({ type: 'message', conversationId: id, message, client: who ? `${who.name}, ${who.phone}` : '' });
     return;
   }
 
@@ -1671,6 +1690,7 @@ function handleAdmin(ws, msg) {
     if (!body || body.length > 1000) return send(ws, { type: 'error', error: 'Повідомлення порожнє або довше 1000 символів' });
     if (!db.prepare('SELECT 1 FROM conversations WHERE id = ?').get(convId)) return send(ws, { type: 'error', error: 'Діалог не знайдено' });
     const message = saveMessage(convId, 'operator', body);
+    markChatSeen(convId); // відповіли — отже, прочитали
     (clients.get(convId) || new Set()).forEach((c) => send(c, { type: 'message', message }));
     notifyAdmins({ type: 'message', conversationId: convId, message });
     // У журнал — лише хто й коли відповів, без тексту

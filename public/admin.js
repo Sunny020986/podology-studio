@@ -184,6 +184,7 @@
     renderMasterTg();
     renderMasterCal().catch(() => {});
     updateVideoCount();
+    updateChatCount();
     updateWaitCount();
     show('appointments');
   }
@@ -195,7 +196,16 @@
     try {
       const { count } = await api('/api/admin/client-videos/new-count');
       const b = $('#videoCount');
-      if (b) { b.textContent = count; b.hidden = !count; }
+      if (b) { b.textContent = count; b.hidden = !count; b.classList.toggle('pulse-alert', count > 0); }
+    } catch { /* не критично */ }
+  }
+  // Непрочитані повідомлення клієнтів у чаті (чат — лише власник і адміністратори)
+  async function updateChatCount() {
+    if (!isSuper()) return;
+    try {
+      const { count } = await api('/api/admin/chat/unread');
+      const b = $('#chatCount');
+      if (b) { b.textContent = count; b.hidden = !count; b.classList.toggle('pulse-alert', count > 0); }
     } catch { /* не критично */ }
   }
   async function renderVideos() {
@@ -270,7 +280,7 @@
     const activeTab = document.querySelector('.tabs .active');
     if (activeTab && activeTab.parentElement.scrollWidth > activeTab.parentElement.clientWidth) activeTab.scrollIntoView({ block: 'nearest', inline: 'center' });
     if (name === 'clients') currentClient = null; // вкладка завжди відкривається зі списку
-    views[name]().catch((e) => notify(e.message, true));
+    return views[name]().catch((e) => notify(e.message, true));
   }
   document.querySelectorAll('[data-tab]').forEach((b) => b.addEventListener('click', () => show(b.dataset.tab)));
 
@@ -1504,7 +1514,7 @@
     if (!$('#convList')) return;
     $('#convList').innerHTML = convs.length
       ? convs.map((c) => `<button class="conv ${c.id === currentConv ? 'active' : ''}" type="button" data-conv="${c.id}">
-          <b>${esc(convName(c))}</b><span>${esc(c.last_body || '')}</span></button>`).join('')
+          <b>${esc(convName(c))}${c.unread && c.id !== currentConv ? ` <span class="count-badge pulse-alert" title="Непрочитані">${c.unread}</span>` : ''}</b><span>${esc(c.last_body || '')}</span></button>`).join('')
       : '<div class="muted" style="padding:12px">Звернень ще немає.</div>';
   }
 
@@ -1512,6 +1522,8 @@
     currentConv = id;
     const msgs = await api(`/api/admin/conversations/${id}/messages`);
     $('#threadBody').innerHTML = msgs.length ? msgs.map(bubbleHtml).join('') : '<div class="muted">Повідомлень ще немає.</div>';
+    updateChatCount(); // сервер позначив діалог прочитаним
+    refreshConvList().catch(() => {});
     $('#replyForm').hidden = false;
     $('#threadHead').hidden = false;
     $('#threadTitle').textContent = convName(convCache.find((c) => c.id === id) || { id });
@@ -1568,15 +1580,29 @@
       const m = JSON.parse(ev.data);
       if (m.type === 'appt') liveAppt(m);
       if (m.type === 'presence') renderPresence(m);
+      if (m.type === 'chat_seen') { updateChatCount(); if ($('#convList')) refreshConvList().catch(() => {}); }
+      if (m.type === 'client_media') {
+        attentionToast(`${m.kind === 'photo' ? `📷 ${m.client} надіслав(-ла) фото: ${m.count}` : `🎥 ${m.client} надіслав(-ла) відео`}`, () => show('videos'));
+        updateVideoCount();
+        if (document.querySelector('.tabs [data-tab="videos"].active')) renderVideos().catch(() => {});
+      }
       if (m.type === 'waitlist') { updateWaitCount(); beep(false); notify('Новий клієнт у черзі очікування'); }
       if (m.type === 'message') {
-        if (m.conversationId === currentConv && $('#threadBody') && $('#replyForm') && !$('#replyForm').hidden) {
+        const viewing = m.conversationId === currentConv && $('#threadBody') && $('#replyForm') && !$('#replyForm').hidden;
+        if (viewing) {
           const empty = $('#threadBody .muted');
           if (empty) empty.remove();
           $('#threadBody').insertAdjacentHTML('beforeend', bubbleHtml(m.message));
           $('#threadBody').scrollTop = 1e9;
-        } else if (m.message.sender === 'client') {
-          notify('Нове повідомлення в чаті');
+        }
+        if (m.message.sender === 'client') {
+          if (viewing && !document.hidden) {
+            api(`/api/admin/conversations/${m.conversationId}/seen`, { method: 'POST' }).then(() => updateChatCount()).catch(() => {});
+          } else {
+            const text = m.message.body.length > 90 ? m.message.body.slice(0, 90) + '…' : m.message.body;
+            attentionToast(`💬 ${m.client || 'Клієнт'} пише: «${text}»`, async () => { await show('chat'); await openConv(m.conversationId); updateChatCount(); });
+            updateChatCount();
+          }
         }
         // Новий діалог або нове повідомлення: оновлюємо список зліва, якщо вкладка чату відкрита
         if ($('#convList')) refreshConvList().catch(() => {});
@@ -1671,6 +1697,44 @@
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden && unseen) { unseen = 0; document.title = baseTitle; }
   });
+
+  // Активне попередження: клієнт написав у чат або надіслав фото/відео. Тримається, доки його не відкриють чи не закриють;
+  // звук (якщо увімкнено) і лічильник у назві вкладки браузера
+  function attentionToast(text, onOpen) {
+    const box = $('#liveToasts');
+    const el = document.createElement('div');
+    el.className = 'live-toast attention';
+    el.setAttribute('role', 'alert');
+    el.innerHTML = `<span class="live-text">${esc(text)}</span>
+      <span class="live-actions"><button class="btn btn-primary small" type="button" data-live-open>Відкрити</button>
+      <button class="btn btn-ghost small" type="button" data-live-close aria-label="Закрити">✕</button></span>`;
+    el.querySelector('[data-live-open]').addEventListener('click', () => { el.remove(); Promise.resolve(onOpen()).catch((e) => notify(e.message, true)); });
+    el.querySelector('[data-live-close]').addEventListener('click', () => el.remove());
+    box.prepend(el);
+    while (box.children.length > 4) box.lastElementChild.remove();
+    chime();
+    if (document.hidden) { unseen += 1; document.title = `(${unseen}) ${baseTitle}`; }
+  }
+  // Окремий звук для повідомлень і фото: три короткі тони
+  function chime() {
+    if (!soundOn) return;
+    try {
+      const ctx = audio();
+      const t = ctx.currentTime;
+      [[784, 0], [988, 0.15], [1175, 0.3]].forEach(([f, d]) => {
+        const o = ctx.createOscillator();
+        const g = ctx.createGain();
+        o.type = 'triangle';
+        o.frequency.value = f;
+        g.gain.setValueAtTime(0.0001, t + d);
+        g.gain.exponentialRampToValueAtTime(0.25, t + d + 0.02);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + d + 0.14);
+        o.connect(g).connect(ctx.destination);
+        o.start(t + d);
+        o.stop(t + d + 0.16);
+      });
+    } catch { /* без звуку */ }
+  }
 
   function liveToast(m) {
     const box = $('#liveToasts');

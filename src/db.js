@@ -143,6 +143,8 @@ function openDb() {
   if (!convCols.includes('account_id')) db.exec('ALTER TABLE conversations ADD COLUMN account_id INTEGER');
   const msgCols = db.prepare('PRAGMA table_info(messages)').all().map((c) => c.name);
   if (!msgCols.includes('edited_at')) db.exec('ALTER TABLE messages ADD COLUMN edited_at TEXT');
+  // До якого повідомлення персонал уже переглянув діалог: новіші повідомлення клієнта — непрочитані (сигнал в адмінці)
+  if (!convCols.includes('staff_seen_msg_id')) db.exec('ALTER TABLE conversations ADD COLUMN staff_seen_msg_id INTEGER NOT NULL DEFAULT 0');
   createReviewTables(db);
   createRepeatColumns(db);
   createCourseColumns(db);

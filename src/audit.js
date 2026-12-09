@@ -132,7 +132,7 @@ function setupAudit({ app, db, last9 }) {
     ['DELETE', /^\/admin-users\/(\d+)$/, 'Доступ: адміністратора видалено', (m) => named('admin_users', m[1])],
   ];
   // Не дії з даними: вихід, пошук чату в Telegram
-  const SKIP = /^\/(logout|telegram\/detect)$/;
+  const SKIP = /^\/(logout|telegram\/detect|conversations\/[^/]+\/seen)$/; // «прочитано» в чаті — не дія, лише позначка
 
   function describe(req) {
     const b = req.body && typeof req.body === 'object' && !Buffer.isBuffer(req.body) ? req.body : {};

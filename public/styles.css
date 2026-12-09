@@ -1166,3 +1166,13 @@ tr.wait-new td { background: rgba(229, 57, 53, 0.06); }
 .visit-tables { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap: 16px; margin-top: 12px; }
 .visit-tables h4 { margin: 0 0 6px; }
 #onlineCount { margin-left: 5px; }
+
+/* Активні попередження: клієнт написав або надіслав фото/відео */
+.live-toast.attention { border-left: 5px solid #e5484d; background: #fff; box-shadow: 0 10px 30px rgba(229, 72, 77, 0.25); }
+.live-toast.attention { animation: attn-in 0.35s ease-out, attn-glow 2.4s ease-in-out 0.35s infinite; }
+@keyframes attn-in { from { transform: translateY(12px); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes attn-glow { 0%, 100% { box-shadow: 0 10px 30px rgba(229, 72, 77, 0.2); } 50% { box-shadow: 0 10px 34px rgba(229, 72, 77, 0.5); } }
+.count-badge.pulse-alert { background: #e5484d; color: #fff; }
+.count-badge.pulse-alert { animation: badge-pulse 1.6s ease-in-out infinite; }
+@keyframes badge-pulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(229, 72, 77, 0.55); } 50% { box-shadow: 0 0 0 6px rgba(229, 72, 77, 0); } }
+@media (prefers-reduced-motion: reduce) { .live-toast.attention, .count-badge.pulse-alert { animation: none; } }

@@ -60,7 +60,8 @@ function createClientVideoTable(db) {
 // Файли одного надсилання: для відео — один, для фото — до 5
 const filesOf = (v) => { if (v.kind === 'photo') { try { return JSON.parse(v.files || '[]'); } catch { return []; } } return [v.file]; };
 
-function setupClientVideos({ app, db, dataDir, accountFromRequest, telegram, notifyStaff = () => {}, staffName = () => 'Майстер' }) {
+// liveStaff(masterId, подія) — сигнал в адмінку наживо (адміністраторам і майстрові, якому адресовано, або всім майстрам)
+function setupClientVideos({ app, db, dataDir, accountFromRequest, telegram, notifyStaff = () => {}, staffName = () => 'Майстер', liveStaff = () => {} }) {
   const dir = path.join(dataDir, 'private', 'client-videos');
   const secret = crypto.randomBytes(32);
   const row = (id) => db.prepare('SELECT * FROM client_videos WHERE id = ?').get(id);
@@ -124,6 +125,7 @@ function setupClientVideos({ app, db, dataDir, accountFromRequest, telegram, not
       .run(acc.id, key, acc.name, acc.phone, mid, comment, files[0], parts.reduce((s2, p) => s2 + p.length, 0), JSON.stringify(files)).lastInsertRowid);
     const to = mid ? db.prepare('SELECT name FROM masters WHERE id = ?').get(mid)?.name : null;
     notifyStaff(`📷 Нові фото (${files.length}) від клієнта ${acc.name}, ${acc.phone}${to ? ` (для майстра ${to})` : ''}${comment ? `\nКоментар: ${comment}` : ''}\nПереглянути: адмінка → «Фото/відео»`, mid);
+    liveStaff(mid, { type: 'client_media', id, kind: 'photo', count: files.length, client: `${acc.name}, ${acc.phone}` });
     res.status(201).json({ id, count: files.length });
   });
 
@@ -169,7 +171,8 @@ function setupClientVideos({ app, db, dataDir, accountFromRequest, telegram, not
       const id = Number(db.prepare(`INSERT INTO client_videos (account_id, phone_key, name, phone, master_id, comment, file, size) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
         .run(acc.id, key, acc.name, acc.phone, mid, comment, file, size).lastInsertRowid);
       const to = mid ? db.prepare('SELECT name FROM masters WHERE id = ?').get(mid)?.name : null;
-      notifyStaff(`🎥 Нове відео від клієнта ${acc.name}, ${acc.phone}${to ? ` (для майстра ${to})` : ''}${comment ? `\nКоментар: ${comment}` : ''}\nПереглянути: адмінка → «Відео»`, mid);
+      notifyStaff(`🎥 Нове відео від клієнта ${acc.name}, ${acc.phone}${to ? ` (для майстра ${to})` : ''}${comment ? `\nКоментар: ${comment}` : ''}\nПереглянути: адмінка → «Фото/відео»`, mid);
+      liveStaff(mid, { type: 'client_media', id, kind: 'video', count: 1, client: `${acc.name}, ${acc.phone}` });
       res.status(201).json({ id });
     });
   });

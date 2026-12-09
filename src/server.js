@@ -179,6 +179,8 @@ function validateService(body, partial = false) {
     out.name = name;
   }
   if (!partial || body.description !== undefined) out.description = String(body.description ?? '').trim().slice(0, 300);
+  // Детальний текст для окремої сторінки послуги (/services/<адреса>): абзаци через порожній рядок
+  if (!partial || body.details !== undefined) out.details = String(body.details ?? '').replace(/\r\n?/g, '\n').trim().slice(0, 4000);
   if (!partial || body.duration_min !== undefined) {
     const d = Number(body.duration_min);
     if (!Number.isInteger(d) || d < 5 || d > 480) return { error: 'Тривалість: від 5 до 480 хвилин' };
@@ -225,6 +227,9 @@ const attr = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&
 // чи адміністратор. Не з будь-якого запиту: заголовок Host підробляється, і тоді в Telegram пішли б чужі посилання.
 let lastOrigin = '';
 const siteUrl = () => readStudio().site_url || lastOrigin;
+// Для Google (канонічна адреса, карта сайту, розмітка) — лише адреса з налаштувань або та, з якої відкрили сторінку.
+// «Остання адреса адміна» тут не годиться: власник часто працює через http://192.168…, і тоді Google отримав би локальну адресу
+const siteUrlSetting = () => readStudio().site_url;
 function rememberOrigin(req) {
   const host = String(req.get('host') || '');
   if (/^[a-z0-9.\-]+(:\d{1,5})?$/i.test(host)) lastOrigin = `${req.protocol}://${host}`;
@@ -249,8 +254,8 @@ app.get(['/', '/index.html'], (req, res) => {
     `<meta property="og:image:height" content="630">`,
     `<meta name="twitter:card" content="summary_large_image">`,
   ].join('\n') +
-    `\n<link rel="canonical" href="${attr((siteUrl() || origin).replace(/\/+$/, '') + '/')}">\n` +
-    localBusinessJsonLd(db, s, (siteUrl() || origin).replace(/\/+$/, '')) + '\n' + faqJsonLd(s.faq);
+    `\n<link rel="canonical" href="${attr((siteUrlSetting() || origin).replace(/\/+$/, '') + '/')}">\n` +
+    localBusinessJsonLd(db, s, (siteUrlSetting() || origin).replace(/\/+$/, '')) + '\n' + faqJsonLd(s.faq);
   res.type('html').send(INDEX_HTML.replace('<!--SEO-->', () => tags).replace('<title>Онлайн-запис до подолога</title>', `<title>${attr(title)}</title>`));
 });
 
@@ -679,10 +684,10 @@ setupCourse({
   canSeeClient: (req, key) => req.role === 'super' || listClients(undefined, undefined, req.masterId).some((c) => c.key === key),
 });
 setupStats({ app, db, toMin, weekdayOf, last9 });
-setupTips({ app, db, siteUrl, readStudio });
-setupServicePages({ app, db, siteUrl, readStudio }); // окрема сторінка кожної послуги для Google
+setupTips({ app, db, siteUrl: siteUrlSetting, readStudio });
+setupServicePages({ app, db, siteUrl: siteUrlSetting, readStudio }); // окрема сторінка кожної послуги для Google
 setupPrivacy({ app, readStudio });
-setupSeo({ app, db, siteUrl, serviceSlugs: () => serviceSlugs(db) });
+setupSeo({ app, db, siteUrl: siteUrlSetting, serviceSlugs: () => serviceSlugs(db) });
 const waitlist = setupWaitlist({
   app, db, telegram, freeSlots, isBookableDate, horizonDays: HORIZON_DAYS, todayStr, siteUrl, makeLimiter, last9,
   onNew: (masterId) => liveWaitlist(masterId),
@@ -1221,16 +1226,17 @@ app.put('/api/admin/appointments/:id/note', (req, res) => {
 });
 
 app.get('/api/admin/services', (req, res) => {
-  res.json(db.prepare('SELECT id, name, description, duration_min, price_uah, price_note, repeat_weeks, course_visits, course_interval_days, course_next_service_id, active, first_discount FROM services ORDER BY id').all());
+  ensureSlugs(db);
+  res.json(db.prepare('SELECT id, name, slug, description, details, duration_min, price_uah, price_note, repeat_weeks, course_visits, course_interval_days, course_next_service_id, active, first_discount FROM services ORDER BY id').all());
 });
 
 app.post('/api/admin/services', (req, res) => {
   const v = validateService(req.body || {});
   if (v.error) return res.status(400).json({ error: v.error });
-  const d = { description: '', price_uah: 0, price_note: '', repeat_weeks: 0, active: 1, first_discount: 0, course_visits: 0, course_interval_days: 0, course_next_service_id: null, ...v.data };
+  const d = { description: '', details: '', price_uah: 0, price_note: '', repeat_weeks: 0, active: 1, first_discount: 0, course_visits: 0, course_interval_days: 0, course_next_service_id: null, ...v.data };
   const info = db
-    .prepare('INSERT INTO services (name, description, duration_min, price_uah, price_note, repeat_weeks, active, course_visits, course_interval_days, course_next_service_id, first_discount) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
-    .run(d.name, d.description, d.duration_min, d.price_uah, d.price_note, d.repeat_weeks, d.active, d.course_visits, d.course_interval_days, d.course_next_service_id, d.first_discount);
+    .prepare('INSERT INTO services (name, description, details, duration_min, price_uah, price_note, repeat_weeks, active, course_visits, course_interval_days, course_next_service_id, first_discount) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+    .run(d.name, d.description, d.details, d.duration_min, d.price_uah, d.price_note, d.repeat_weeks, d.active, d.course_visits, d.course_interval_days, d.course_next_service_id, d.first_discount);
   db.prepare("INSERT OR IGNORE INTO master_services (master_id, service_id) SELECT id, ? FROM masters WHERE status = 'active'").run(Number(info.lastInsertRowid));
   res.status(201).json({ id: Number(info.lastInsertRowid) });
 });

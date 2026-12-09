@@ -1209,3 +1209,18 @@ tr.wait-new td { background: rgba(229, 57, 53, 0.06); }
 .service-others a { color: var(--accent-text); }
 .review-google { margin-top: 14px; line-height: 1.6; }
 .review-google .btn { margin-top: 8px; }
+
+/* Підказки в адмінці: з'являються через 1 секунду наведення (або дотиком до значка «?» / «🔍») */
+.hint-tip { position: fixed; z-index: 1000; max-width: 320px; padding: 10px 12px; border-radius: 10px; background: #1f2b2a; color: #f4fbf9; font-size: 13px; line-height: 1.45; box-shadow: 0 10px 28px rgba(0, 0, 0, 0.25); pointer-events: none; }
+.hint-tip .hint-seo { display: block; margin-bottom: 4px; color: #8ed8c6; font-size: 12px; letter-spacing: 0.02em; }
+@media (prefers-reduced-motion: no-preference) { .hint-tip:not([hidden]) { animation: hint-in 0.15s ease-out; } }
+@keyframes hint-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.hint-q { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; margin-left: 6px; padding: 0; border-radius: 50%; border: 1px solid var(--line); background: var(--card); color: var(--muted); font-size: 12px; line-height: 1; cursor: help; vertical-align: middle; }
+.hint-q.seo { border-color: var(--accent); background: rgba(142, 216, 198, 0.18); font-size: 11px; }
+.hint-q:hover, .hint-q:focus-visible { border-color: var(--accent-text); color: var(--accent-text); }
+.seo-legend { margin: 0 0 14px; padding: 10px 12px; border-radius: 10px; background: rgba(142, 216, 198, 0.14); font-size: 14px; line-height: 1.5; }
+.svc-details { margin-top: 6px; }
+.svc-details summary { cursor: pointer; font-size: 13px; color: var(--accent-text); font-weight: 600; }
+.svc-details textarea { width: 100%; min-width: 260px; margin-top: 6px; font: inherit; font-size: 14px; resize: vertical; }
+.svc-page-link { display: inline-block; margin-top: 4px; font-size: 13px; font-weight: 600; color: var(--accent-text); text-decoration: none; }
+.svc-page-link:hover { text-decoration: underline; }

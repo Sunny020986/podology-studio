@@ -20,7 +20,7 @@ test('адреса сторінки латиницею з назви', () => {
 });
 
 test('сторінка послуги: назва, опис, тривалість, ціна, розмітка для Google; прихована послуга — 404', async () => {
-  const c = await srv.req('POST', '/api/admin/services', { token: srv.ADMIN, body: { name: 'Лікування оніхолізису', duration_min: 60, price_uah: 900, description: 'Безболісна обробка.\n\nПовторний огляд за 2 тижні.' } });
+  const c = await srv.req('POST', '/api/admin/services', { token: srv.ADMIN, body: { name: 'Лікування оніхолізису', duration_min: 60, price_uah: 900, description: 'Безболісна обробка.', details: 'Як проходить процедура.\n\nПовторний огляд за 2 тижні.' } });
   assert.equal(c.status, 201, c.text);
   const dup = await srv.req('POST', '/api/admin/services', { token: srv.ADMIN, body: { name: 'Лікування оніхолізису', duration_min: 30, price_uah: 0, price_note: 'від 500 грн' } });
   const list = (await srv.req('GET', '/api/services')).body;
@@ -31,7 +31,11 @@ test('сторінка послуги: назва, опис, триваліст�
   const r = await srv.req('GET', '/services/' + s.slug);
   assert.equal(r.status, 200);
   assert.match(r.text, /<h1>Лікування оніхолізису<\/h1>/);
-  assert.match(r.text, /<p>Безболісна обробка.<\/p>\s*<p>Повторний огляд за 2 тижні.<\/p>/);
+  assert.match(r.text, /<p class="tip-lead">Безболісна обробка.<\/p>\s*<p>Як проходить процедура.<\/p>\s*<p>Повторний огляд за 2 тижні.<\/p>/);
+  // Детальний текст зберігається й редагується з адмінки
+  assert.equal((await srv.req('GET', '/api/admin/services', { token: srv.ADMIN })).body.find((x) => x.id === c.body.id).details, 'Як проходить процедура.\n\nПовторний огляд за 2 тижні.');
+  await srv.req('PATCH', `/api/admin/services/${c.body.id}`, { token: srv.ADMIN, body: { details: 'Новий текст.' } });
+  assert.match((await srv.req('GET', '/services/' + s.slug)).text, /<p>Новий текст.<\/p>/);
   assert.match(r.text, /⏱ 1 год/);
   assert.match(r.text, /900 грн/);
   assert.match(r.text, new RegExp(`href="/\\?service=${s.id}#booking"`));
@@ -87,4 +91,20 @@ test('форма відгуку отримує посилання на відг�
   const r = await srv.req('GET', '/api/review/rvTestCode123');
   assert.equal(r.status, 200, r.text);
   assert.equal(r.body.google, url);
+});
+
+test('канонічна адреса й карта сайту — з «Адреси сайту», а не з адреси, з якої заходив адміністратор', async () => {
+  // Адміністратор працює через іншу адресу (як http://192.168…), «Адреса сайту» не вказана
+  const u = new URL(srv.base);
+  await new Promise((ok, fail) => require('http').get({ hostname: u.hostname, port: u.port, path: '/api/admin/me',
+    headers: { Host: '192.168.3.70:3000', Authorization: 'Bearer ' + srv.ADMIN } }, (res) => { res.resume(); res.on('end', ok); }).on('error', fail));
+  const local = srv.base; // http://127.0.0.1:<порт>
+  let html = (await srv.req('GET', '/')).text;
+  assert.ok(html.includes(`rel="canonical" href="${local}/"`), 'без налаштування — адреса самого запиту');
+  assert.ok(!html.includes('192.168.3.70'), 'адреса адміністратора не потрапляє до Google');
+  const cur = (await srv.req('GET', '/api/admin/studio', { token: srv.ADMIN })).body;
+  await srv.req('PUT', '/api/admin/studio', { token: srv.ADMIN, body: { ...cur, site_url: 'https://podology.example.ua' } });
+  html = (await srv.req('GET', '/')).text;
+  assert.match(html, /rel="canonical" href="https:\/\/podology.example.ua\/"/);
+  assert.match((await srv.req('GET', '/sitemap.xml')).text, /<loc>https:\/\/podology.example.ua\/services\//);
 });

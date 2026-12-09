@@ -71,6 +71,146 @@
   let statsMaster = '';      // «Статистика»: '' = увесь кабінет
   const MASTER_TABS = ['appointments', 'clients', 'videos', 'schedule'];
   const isSuper = () => me.role === 'super';
+
+  // ----- Підказки: наведіть мишку й потримайте 1 секунду (або фокус з клавіатури; на телефоні — значок «?») -----
+  // Елемент із data-hint="текст" показує підказку; data-seo="1" додає позначку «🔍 Корисно для SEO».
+  const HINT = {
+    svcName: 'Назва — це заголовок окремої сторінки послуги й рядок у результатах Google. Пишіть так, як шукають клієнти: «Видалення врослого нігтя», а не скорочення чи внутрішні назви.',
+    svcDesc: 'Короткий опис (до 300 символів) видно на картці послуги на головній, а Google часто показує його під заголовком у пошуку. Найкраще 1–2 речення: що робимо і кому це потрібно.',
+    svcDetails: 'Основний текст окремої сторінки послуги. Google краще показує сторінки, де справді пояснено: як проходить процедура, скільки триває, кому потрібна, що робити після. Пишіть своїми словами, абзаци розділяйте порожнім рядком.',
+    svcPage: 'Відкрити сторінку цієї послуги так, як її бачать клієнти й Google.',
+  };
+  const HINT_FIELDS = {
+    name: { seo: 1, text: 'Назва кабінету входить у заголовок головної сторінки в Google («Назва: онлайн-запис до подолога») і в службову розмітку для Google Карт.' },
+    tagline: { text: 'Короткий рядок над великим заголовком на головній, наприклад «Подологія · запис онлайн».' },
+    owner_legal: { text: 'Обов\'язково для сторінки «Обробка персональних даних»: хто відповідає за дані клієнтів.' },
+    city: { seo: 1, text: 'Місто потрапляє в опис сайту в Google, у розмітку для Google Карт і в заголовки сторінок послуг («Послуга — Місто»). Без нього Google гірше розуміє, де ви працюєте.' },
+    address: { seo: 1, text: 'Адреса є в описі сайту й у розмітці для Google Карт. Радять писати її так само, як у профілі компанії в Google, щоб Google не плутав, що це той самий кабінет.' },
+    phone: { seo: 1, text: 'Телефон є в описі сайту й у розмітці для Google Карт. Варто вказати той самий номер, що й у профілі компанії в Google.' },
+    site_url: { seo: 1, text: 'Публічна адреса сайту з https://. З неї будуються канонічна адреса (яку Google вважає головною), карта сайту й посилання в Telegram. Поки її немає, береться адреса, з якої відкрили сторінку.' },
+    review_url: { seo: 1, text: 'Відгуки в Google Картах впливають на те, як високо кабінет показується в місцевому пошуку. Посилання буде на кнопці на сайті, у повідомленні бота після візиту й після відгуку на сайті.' },
+    master_name: { text: 'Ім\'я в блоці «Про майстра» на головній.' },
+    master_about: { seo: 1, text: 'Для медичних послуг Google зважає, чи видно, хто їх надає і яка в нього кваліфікація. Досвід, навчання й сертифікати своїми словами можуть допомогти.' },
+    faq: { seo: 1, text: 'Питання видно на головній, а для Google додається спеціальна розмітка «питання — відповідь». Пишіть так, як питають клієнти: «Чи боляче видаляти врослий ніготь?»' },
+    stat_years: { text: 'Число в лічильнику на головній. Лише правдиві дані: вигадані цифри шкодять довірі.' },
+    stat_clients: { text: 'Число в лічильнику на головній. Лише правдиві дані: вигадані цифри шкодять довірі.' },
+  };
+  const TAB_HINTS = {
+    appointments: 'Записи: таблиця, день або тиждень; новий запис, «Закрити день», черга очікування, друзі клієнтів.',
+    clients: 'Клієнти: історія візитів, нотатки, фото стоп, кабінет на сайті, архів.',
+    chat: 'Повідомлення клієнтів із сайту. Червоне число — непрочитані діалоги.',
+    videos: 'Фото й відео стоп, які клієнти надіслали з кабінету. Видаляються самі через 90 днів.',
+    schedule: 'Робочі години, перерви, блокування й правила запису для кожного майстра.',
+    services: 'Послуги: назви, ціни, тривалість і тексти окремих сторінок послуг для Google.',
+    materials: 'Залишки матеріалів і списання після візиту.',
+    certificates: 'Подарункові сертифікати: випуск, використання, скасування, друк.',
+    stats: 'Записи, дохід, неявки, відвідування сайту, повторні клієнти, пікові години.',
+    reviews: 'Відгуки клієнтів: на сайті з\'являються лише схвалені.',
+    tips: 'Поради з догляду за стопами. Кожна опублікована порада — окрема сторінка, яку може знайти Google.',
+    masters: 'Майстри: входи, блокування, фото й опис на сайті.',
+    studio: 'Назва, контакти, тексти сайту, знижки, Telegram-бот.',
+    access: 'Адміністратори та журнал дій персоналу. Бачить лише власник.',
+  };
+  const TIP_FIELDS = {
+    tipTitle: { seo: 1, text: 'Заголовок поради — це заголовок сторінки в Google. Пишіть як питання чи запит клієнта: «Як доглядати за стопами при діабеті».' },
+    tipSummary: { seo: 1, text: 'Короткий опис видно на картці поради на сайті, а Google часто показує його під заголовком у пошуку. 1–2 речення.' },
+    tipBody: { seo: 1, text: 'Основний текст сторінки. Корисні, перевірені поради своїми словами — те, що Google цінує найбільше. Абзаци розділяйте порожнім рядком.' },
+    tipPublished: { seo: 1, text: 'Лише опубліковані поради видно на сайті й у карті сайту для Google. Чернетки бачите тільки ви.' },
+  };
+  // Розставити data-hint полям за назвами (форма «Кабінет») і за id (форма поради)
+  function applyHints(root = document) {
+    for (const [name, h] of Object.entries(HINT_FIELDS)) {
+      const label = root.querySelector(`[name="${name}"]`)?.closest('label');
+      if (label) { label.dataset.hint = h.text; if (h.seo) label.dataset.seo = '1'; }
+    }
+    for (const [id, h] of Object.entries(TIP_FIELDS)) {
+      const el = root.querySelector('#' + id);
+      const label = el && (root.querySelector(`label[for="${id}"]`) || el.closest('label'));
+      if (label) { label.dataset.hint = h.text; if (h.seo) label.dataset.seo = '1'; }
+    }
+    // Значок «?» біля підписів з підказкою: на телефоні наведення немає, тож підказку відкриває дотик до значка
+    root.querySelectorAll('label[data-hint], summary[data-hint]').forEach((l) => {
+      if (l.querySelector(':scope > .hint-q')) return;
+      const q = document.createElement('button');
+      q.type = 'button';
+      q.className = 'hint-q' + (l.dataset.seo ? ' seo' : '');
+      q.textContent = l.dataset.seo ? '🔍' : '?';
+      q.setAttribute('aria-label', (l.dataset.seo ? 'Корисно для SEO. ' : 'Підказка. ') + l.dataset.hint);
+      const head = l.querySelector(':scope > span');
+      (head || l).appendChild(q);
+    });
+  }
+  const hintBox = document.createElement('div');
+  hintBox.className = 'hint-tip';
+  hintBox.id = 'hintTip';
+  hintBox.setAttribute('role', 'tooltip');
+  hintBox.hidden = true;
+  document.body.appendChild(hintBox);
+  let hintTimer = null, hintPending = null, hintFor = null;
+  function showHint(el) {
+    const text = el.dataset.hint || el.closest('[data-hint]')?.dataset.hint;
+    if (!text) return;
+    const seo = (el.dataset.seo || el.closest('[data-hint]')?.dataset.seo) === '1';
+    hintBox.innerHTML = (seo ? '<b class="hint-seo">🔍 Корисно для SEO</b>' : '') + '<span></span>';
+    hintBox.querySelector('span').textContent = text;
+    hintBox.hidden = false;
+    const r = el.getBoundingClientRect(), W = document.documentElement.clientWidth, H = window.innerHeight;
+    const bw = Math.min(320, W - 24);
+    hintBox.style.maxWidth = bw + 'px';
+    const bh = hintBox.offsetHeight;
+    const left = Math.max(12, Math.min(r.left, W - hintBox.offsetWidth - 12));
+    const below = r.bottom + 8 + bh < H;
+    hintBox.style.left = left + 'px';
+    hintBox.style.top = (below ? r.bottom + 8 : Math.max(8, r.top - bh - 8)) + 'px';
+    hintBox.classList.toggle('above', !below);
+    hintFor = el;
+    el.setAttribute('aria-describedby', 'hintTip');
+  }
+  function hideHint() {
+    clearTimeout(hintTimer); hintTimer = null; hintPending = null;
+    hintBox.hidden = true;
+    if (hintFor) hintFor.removeAttribute('aria-describedby');
+    hintFor = null;
+  }
+  const HINT_DELAY = 1000;
+  document.addEventListener('pointerover', (e) => {
+    if (e.pointerType !== 'mouse') return;
+    const el = e.target.closest('[data-hint]');
+    if (!el || el === hintFor || el === hintPending) return;
+    hideHint();
+    hintPending = el;
+    hintTimer = setTimeout(() => { hintPending = null; showHint(el); }, HINT_DELAY);
+  });
+  document.addEventListener('pointerout', (e) => {
+    if (e.pointerType !== 'mouse') return;
+    const el = e.target.closest('[data-hint]');
+    if (el && !el.contains(e.relatedTarget)) hideHint();
+  });
+  document.addEventListener('focusin', (e) => {
+    const el = e.target.closest('[data-hint]');
+    if (!el || e.target.classList.contains('hint-q')) return;
+    hideHint();
+    hintPending = el;
+    hintTimer = setTimeout(() => { hintPending = null; showHint(el); }, HINT_DELAY);
+  });
+  document.addEventListener('focusout', (e) => { if (e.target.closest('[data-hint]')) hideHint(); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') hideHint(); });
+  window.addEventListener('scroll', hideHint, { passive: true, capture: true });
+  // Дотик / клік по значку «?» — показати одразу (і сховати повторним дотиком)
+  document.addEventListener('click', (e) => {
+    const q = e.target.closest('.hint-q');
+    if (!q) { if (!hintBox.hidden && !e.target.closest('.hint-tip')) hideHint(); return; }
+    e.preventDefault(); e.stopPropagation();
+    const host = q.closest('[data-hint]');
+    if (hintFor === host && !hintBox.hidden) return hideHint();
+    hideHint();
+    showHint(host);
+  }, true);
+  // Підказки до вкладок і кнопок шапки
+  document.querySelectorAll('.tabs [data-tab]').forEach((b) => { if (TAB_HINTS[b.dataset.tab]) b.dataset.hint = TAB_HINTS[b.dataset.tab]; });
+  if (document.getElementById('onlineBtn')) document.getElementById('onlineBtn').dataset.hint = 'Хто зараз на сайті (клієнти з кабінетом — з іменем) і хто з персоналу в адмінці. Нічого не зберігається.';
+  if (document.getElementById('soundBtn')) document.getElementById('soundBtn').dataset.hint = 'Звук нових записів, повідомлень і фото від клієнтів у цьому браузері.';
+  document.querySelector('.tabs [data-tab="tips"]')?.setAttribute('data-seo', '1');
   // Майстер, чий графік показуємо: для майстра це він сам, для суперадміна — обраний (або перший)
   const schedMasterId = () => (isSuper() ? (schedMaster || masters.find((m) => m.status === 'active')?.id || masters[0]?.id) : me.master.id);
   const schedQ = () => (isSuper() ? 'masterId=' + schedMasterId() : '');
@@ -1966,8 +2106,12 @@ ${isSuper() ? `
 
   // ----- Послуги -----
   const serviceRow = (s, all = []) => `<tr>
-    <td data-label="Назва" class="c-wide"><input type="text" class="f-name" value="${esc(s.name)}"></td>
-    <td data-label="Опис" class="c-wide"><input type="text" class="f-desc" value="${esc(s.description)}"></td>
+    <td data-label="Назва" class="c-wide"><input type="text" class="f-name" value="${esc(s.name)}" data-hint="${esc(HINT.svcName)}" data-seo="1">
+      ${s.slug && s.active ? `<a class="svc-page-link" href="/services/${encodeURIComponent(s.slug)}" target="_blank" rel="noopener" data-hint="${esc(HINT.svcPage)}">Сторінка послуги ↗</a>` : ''}</td>
+    <td data-label="Опис" class="c-wide"><input type="text" class="f-desc" maxlength="300" value="${esc(s.description)}" data-hint="${esc(HINT.svcDesc)}" data-seo="1">
+      <details class="svc-details"><summary data-hint="${esc(HINT.svcDetails)}" data-seo="1">Текст сторінки послуги${s.details ? ` · ${s.details.length} симв.` : ' · порожньо'}</summary>
+        <textarea class="f-details" rows="7" maxlength="4000" placeholder="Як проходить процедура, скільки триває, кому потрібна, що робити після. Абзаци розділяйте порожнім рядком.">${esc(s.details || '')}</textarea>
+      </details></td>
     <td data-label="Тривалість, хв"><input type="number" class="f-dur" min="5" max="480" step="5" value="${s.duration_min}"></td>
     <td data-label="Ціна, грн"><input type="number" class="f-price" min="0" step="10" value="${s.price_uah}"></td>
     <td data-label="Орієнтовна ціна (текст)" class="c-wide"><input type="text" class="f-note" maxlength="60" value="${esc(s.price_note)}" placeholder="напр. від 1380 грн"></td>
@@ -1987,6 +2131,7 @@ ${isSuper() ? `
   const readServiceRow = (row) => ({
     name: row.querySelector('.f-name').value,
     description: row.querySelector('.f-desc').value,
+    details: row.querySelector('.f-details') ? row.querySelector('.f-details').value : undefined,
     duration_min: Number(row.querySelector('.f-dur').value),
     price_uah: Number(row.querySelector('.f-price').value),
     price_note: row.querySelector('.f-note').value,
@@ -2001,20 +2146,23 @@ ${isSuper() ? `
   async function renderServices() {
     const list = await api('/api/admin/services');
     $('#view').innerHTML = `
+      <p class="seo-legend">🔍 Назва, короткий опис і «Текст сторінки послуги» впливають на те, як послугу знаходять у Google: у кожної активної послуги є окрема сторінка. Наведіть мишку на поле й потримайте секунду (на телефоні — торкніться значка 🔍), щоб побачити підказку.</p>
       <table class="card-table svc-table">
         <thead><tr><th>Назва</th><th>Опис</th><th>Хв</th><th>Ціна, грн</th><th>Орієнтовна ціна (текст)</th><th title="Через скільки тижнів бот нагадає про повторний візит. 0 — не нагадувати">Повтор, тижнів</th><th title="Наприклад: встановлення скоби, потім 4 корекції кожні 21 день. 0 — без курсу">Курс лікування</th><th title="Знижка для клієнта, який ще не мав у нас записів. Відсоток задається у вкладці «Кабінет»">Знижка на перший візит</th><th>Активна</th><th></th></tr></thead>
         <tbody>${list.map((x) => serviceRow(x, list)).join('')}</tbody>
       </table>
       <h3 style="margin-bottom:8px">Нова послуга</h3>
       <form class="inline-form" id="serviceForm">
-        <input name="name" placeholder="Назва" required maxlength="80">
-        <input name="description" placeholder="Опис" maxlength="300">
+        <input name="name" placeholder="Назва" required maxlength="80" data-hint="${esc(HINT.svcName)}" data-seo="1">
+        <input name="description" placeholder="Короткий опис" maxlength="300" data-hint="${esc(HINT.svcDesc)}" data-seo="1">
         <input name="duration_min" type="number" min="5" max="480" step="5" placeholder="Хв" required>
         <input name="price_uah" type="number" min="0" step="10" placeholder="Ціна, грн" required>
         <input name="price_note" maxlength="60" placeholder="Орієнтовна ціна (необов'язково)">
         <input name="repeat_weeks" type="number" min="0" max="52" placeholder="Повтор, тижнів" title="0 або порожньо — не нагадувати">
         <button class="btn btn-primary small" type="submit">Додати</button>
-      </form>`;
+      </form>
+      <p class="muted small-note">Детальний текст сторінки нової послуги можна дописати після додавання: «Текст сторінки послуги» в її рядку.</p>`;
+    applyHints($('#view'));
   }
 
   // ----- Матеріали (лише суперадмін) -----
@@ -2310,6 +2458,7 @@ ${isSuper() ? `
         '<div class="toolbar"><button class="btn btn-primary" type="submit">Зберегти</button>' +
         (t.slug && t.published ? '<a class="btn btn-ghost small" href="/tips/' + encodeURIComponent(t.slug) + '" target="_blank" rel="noopener">Відкрити на сайті</a>' : '') + '</div>' +
         '</form>';
+      applyHints($('#tipForm'));
       return;
     }
     $('#view').innerHTML =
@@ -2607,6 +2756,7 @@ ${isSuper() ? `
     const PROMO_HINT = 'Перший рядок це заголовок, далі опис. Порожнє поле вимикає цей текст на сайті.';
     $('#view').innerHTML = `
       <form id="studioForm" class="studio-form">
+        <p class="seo-legend">🔍 — поля, від яких залежить, як кабінет знаходять у Google. Наведіть мишку на поле й потримайте секунду (на телефоні — торкніться значка), щоб побачити підказку.</p>
         <h3 class="studio-group">Основне</h3>
         ${field('name', 'Назва кабінету', 80)}
         ${field('tagline', 'Підзаголовок над головним заголовком', 120)}
@@ -2649,6 +2799,7 @@ ${isSuper() ? `
       </form>
       <h3 class="tg-title">Сповіщення в Telegram</h3>
       <div id="tgBox"></div>`;
+    applyHints($('#studioForm'));
     await renderTelegram();
   }
 

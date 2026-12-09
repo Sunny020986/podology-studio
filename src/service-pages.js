@@ -16,6 +16,8 @@ function slugify(name) {
 function createServiceSlugs(db) {
   const cols = db.prepare('PRAGMA table_info(services)').all().map((c) => c.name);
   if (!cols.includes('slug')) db.exec('ALTER TABLE services ADD COLUMN slug TEXT');
+  // Детальний текст сторінки послуги (короткий опис — для картки на головній і опису в Google)
+  if (!cols.includes('details')) db.exec("ALTER TABLE services ADD COLUMN details TEXT NOT NULL DEFAULT ''");
   ensureSlugs(db);
 }
 // Послугам без адреси сторінки (нові) — даємо унікальну
@@ -54,8 +56,10 @@ function setupServicePages({ app, db, siteUrl, readStudio }) {
     const others = db.prepare(`SELECT name, slug FROM services s WHERE id != ? AND ${VISIBLE} ORDER BY id LIMIT 12`).all(s.id);
     const place = [st.city, st.address].filter(Boolean).join(', ');
     const desc = (s.description || `${s.name} у подолога${st.city ? ' — ' + st.city : ''}. Запис онлайн на вільний час.`).replace(/\s+/g, ' ').slice(0, 160);
-    const paragraphs = String(s.description || '').split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean)
-      .map((p) => `<p>${esc(p).replace(/\n/g, '<br>')}</p>`).join('\n');
+    // Короткий опис — перший абзац (виділений), далі детальний текст з адмінки, абзаци через порожній рядок
+    const paragraphs = (s.description ? `<p class="tip-lead">${esc(s.description)}</p>\n` : '') +
+      String(s.details || '').split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean)
+        .map((p) => `<p>${esc(p).replace(/\n/g, '<br>')}</p>`).join('\n');
     // Службова розмітка для Google: послуга, хто надає, ціна (лише якщо вказана числом) і шлях «Головна → Послуга»
     const ld = [{
       '@context': 'https://schema.org', '@type': 'Service', name: s.name, description: desc, url,

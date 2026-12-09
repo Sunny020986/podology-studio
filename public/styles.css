@@ -1192,3 +1192,4 @@ tr.wait-new td { background: rgba(229, 57, 53, 0.06); }
 .funnel-bar span { display: block; height: 100%; background: var(--accent); }
 .funnel-num { font-weight: 600; white-space: nowrap; }
 @media (max-width: 560px) { .funnel-row { grid-template-columns: 1fr auto; } .funnel-bar { grid-column: 1 / -1; order: 3; } }
+.row-actions { display: inline-flex; gap: 6px; flex-wrap: wrap; }

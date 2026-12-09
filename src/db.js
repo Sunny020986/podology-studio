@@ -16,6 +16,7 @@ const { createAuditTable } = require('./audit');
 const { createWaitlistTable } = require('./waitlist');
 const { createTipsTable } = require('./tips');
 const { createMasterTables } = require('./masters');
+const { createStaffLoginTables } = require('./staff-login');
 
 const DB_PATH = process.env.DB_PATH || path.join(__dirname, '..', 'data', 'studio.db');
 
@@ -164,6 +165,7 @@ function openDb() {
   createClientVideoTable(db);
   createFirstDiscountColumns(db); // після стартових послуг: позначає «первинні»
   createMasterTables(db); // після стартових даних: перший майстр отримує наявний розклад, послуги й записи
+  createStaffLoginTables(db); // після таблиць сесій адміністраторів і майстрів: вхід з інтернету з кодом (src/staff-login.js)
   return db;
 }
 

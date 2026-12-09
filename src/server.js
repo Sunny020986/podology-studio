@@ -37,6 +37,7 @@ const { setupFriendInvite, useReward } = require('./friend-invite');
 const { setupClientVideos } = require('./client-videos');
 const { adminBySession: adminSessionLookup, setupAdminUsers } = require('./admin-users');
 const { setupAudit } = require('./audit');
+const { makeNetworkCheck, setupStaffLogin } = require('./staff-login');
 const { setupChatTemplates } = require('./chat-templates');
 const { setupReports } = require('./reports');
 const PUBLIC_DIR = path.join(__dirname, '..', 'public');
@@ -50,6 +51,8 @@ const MAX_ACTIVE_PER_PHONE = 3;                                        // акт
 const LOGIN_MAX_FAILS = 10;                                            // невдалих входів в адмінку з однієї IP-адреси...
 const LOGIN_WINDOW_MS = 15 * 60 * 1000;                                // ...за 15 хвилин, далі блокування до кінця вікна
 const TRUST_PROXY = process.env.TRUST_PROXY === '1';                   // увімкнути, якщо сайт стоїть за Caddy або Nginx
+// Мережа кабінету: звідти адмінка відкривається як раніше, з інтернету — лише з кодом із Telegram (src/staff-login.js)
+const network = makeNetworkCheck({ trustProxy: TRUST_PROXY, nets: process.env.ADMIN_LOCAL_NETS });
 
 const db = openDb();
 createVisitTables(db);
@@ -99,10 +102,7 @@ const loginLimiter = makeLimiter(LOGIN_MAX_FAILS, LOGIN_WINDOW_MS);
 const bookingLimiter = makeLimiter(BOOKINGS_PER_HOUR, 60 * 60 * 1000);
 
 // IP-адреса для WebSocket (для звичайних запитів Express сам дає req.ip)
-function wsIp(req) {
-  const xff = TRUST_PROXY ? String(req.headers['x-forwarded-for'] || '').split(',').pop().trim() : '';
-  return xff || req.socket.remoteAddress || 'unknown';
-}
+const wsIp = (req) => network.clientIp(req) || 'unknown';
 
 function tokenOk(t) {
   if (typeof t !== 'string') return false;
@@ -113,21 +113,29 @@ function tokenOk(t) {
 
 // Активний майстер за токеном сесії (або null)
 function masterBySession(token) {
-  return (token && db.prepare(`SELECT m.id, m.name FROM master_sessions ss JOIN masters m ON m.id = ss.master_id
+  return (token && db.prepare(`SELECT m.id, m.name, ss.mfa FROM master_sessions ss JOIN masters m ON m.id = ss.master_id
     WHERE ss.token_hash = ? AND ss.expires_at > ? AND m.status = 'active'`).get(sha(token), Date.now())) || null;
 }
 // Адміністратор з окремим входом (src/admin-users.js) за токеном сесії (або null)
 const adminBySession = (token) => adminSessionLookup(db, sha, token);
 const OWNER = { kind: 'owner', id: null, name: 'Власник' };
 
-// Хто відкрив канал адмінки: власник чи адміністратор (чат і всі записи) або майстер (лише події своїх записів)
-function wsStaff(token) {
-  if (tokenOk(token)) return { role: 'admin', masterId: null, adminId: null, actor: OWNER };
+// Хто відкрив канал адмінки: власник чи адміністратор (чат і всі записи) або майстер (лише події своїх записів).
+// local — канал відкрито з мережі кабінету. З інтернету діють лише сесії після входу з кодом (mfa);
+// { needCode: true } — сесія справжня, але без коду: адмінка попросить увійти ще раз.
+function wsStaff(token, local) {
+  const ok = (s) => local || !!s.mfa;
+  if (tokenOk(token)) return local ? { role: 'admin', masterId: null, adminId: null, actor: OWNER } : { needCode: true };
+  const o = staffLogin.ownerBySession(token);
+  if (o) return ok(o) ? { role: 'admin', masterId: null, adminId: null, ownerSession: true, actor: OWNER } : { needCode: true };
   const a = adminBySession(token);
-  if (a) return { role: 'admin', masterId: null, adminId: a.id, actor: { kind: 'admin', id: a.id, name: a.name } };
+  if (a) return ok(a) ? { role: 'admin', masterId: null, adminId: a.id, actor: { kind: 'admin', id: a.id, name: a.name } } : { needCode: true };
   const m = masterBySession(token);
-  return m ? { role: 'master', masterId: m.id, adminId: null, actor: { kind: 'master', id: m.id, name: m.name } } : null;
+  if (m) return ok(m) ? { role: 'master', masterId: m.id, adminId: null, actor: { kind: 'master', id: m.id, name: m.name } } : { needCode: true };
+  return null;
 }
+// Справжня сесія, відкрита без коду, а запит — з інтернету: не помилка входу (лічильник спроб не чіпаємо)
+const needCode = (res) => res.status(401).json({ relogin: true, error: 'Ви зайшли не з мережі кабінету. Увійдіть ще раз: після пароля прийде код у Telegram' });
 
 // Після LOGIN_MAX_FAILS невдалих спроб адреса блокується до кінця вікна, навіть із правильним токеном:
 // інакше перебір паролів просто тривав би далі.
@@ -137,10 +145,23 @@ const requireAdmin = (req, res, next) => {
   }
   const h = req.headers.authorization || '';
   const token = h.startsWith('Bearer ') ? h.slice(7) : '';
-  // Власник: ключ ADMIN_TOKEN. Лише він керує доступом і бачить журнал дій (req.owner)
+  const local = network.isLocalRequest(req);
+  // Власник: ключ ADMIN_TOKEN (лише з мережі кабінету) або сесія після входу ключем. Лише він керує доступом
+  // і бачить журнал дій (req.owner)
   if (tokenOk(token)) {
+    if (!local) return needCode(res);
     req.role = 'super';
     req.owner = true;
+    req.actor = OWNER;
+    rememberOrigin(req);
+    return next();
+  }
+  const own = staffLogin.ownerBySession(token);
+  if (own) {
+    if (!local && !own.mfa) return needCode(res);
+    req.role = 'super';
+    req.owner = true;
+    req.ownerSession = true;
     req.actor = OWNER;
     rememberOrigin(req);
     return next();
@@ -148,6 +169,7 @@ const requireAdmin = (req, res, next) => {
   // Адміністратор з окремим входом: права суперадміна, але дії підписані його ім'ям
   const adm = adminBySession(token);
   if (adm) {
+    if (!local && !adm.mfa) return needCode(res);
     req.role = 'super';
     req.adminId = adm.id;
     req.adminName = adm.name;
@@ -158,6 +180,7 @@ const requireAdmin = (req, res, next) => {
   // Майстер: токен сесії після входу за логіном і паролем; заблокований майстер одразу втрачає доступ
   const s = masterBySession(token);
   if (s) {
+    if (!local && !s.mfa) return needCode(res);
     req.role = 'master';
     req.masterId = s.id;
     req.masterName = s.name;
@@ -526,8 +549,13 @@ app.post('/api/appointments', (req, res) => {
   res.status(201).json(r.body);
 });
 
+// ---------- Вхід в адмінку з мережі кабінету й з інтернету (src/staff-login.js) ----------
+// audit створюється нижче (після перевірки ролей), тому сюди — обгортка, що звертається до нього під час запиту
+const staffLogin = setupStaffLogin({
+  app, db, sha, crypto, telegram, loginLimiter, audit: { log: (...a) => audit.log(...a) }, tokenOk, adminKey: ADMIN_TOKEN, network,
+});
+
 // ---------- Вхід майстра в адмінку ----------
-const MASTER_SESSION_DAYS = 30;
 app.post('/api/master-login', (req, res) => {
   if (loginLimiter.blocked(req.ip)) {
     return res.status(429).json({ error: `Забагато невдалих спроб входу. Спробуйте через ${loginLimiter.minutesLeft(req.ip)} хв` });
@@ -539,11 +567,7 @@ app.post('/api/master-login', (req, res) => {
     return res.status(401).json({ error: 'Невірний логін або пароль' });
   }
   if (m.status === 'blocked') return res.status(403).json({ error: 'Доступ заблоковано. Зверніться до адміністратора' });
-  const token = crypto.randomBytes(32).toString('base64url');
-  db.prepare('INSERT INTO master_sessions (token_hash, master_id, expires_at) VALUES (?, ?, ?)')
-    .run(sha(token), m.id, Date.now() + MASTER_SESSION_DAYS * 86400 * 1000);
-  audit.log({ kind: 'master', id: m.id, name: m.name }, 'Вхід в адмінку', { ip: req.ip });
-  res.json({ token, name: m.name });
+  staffLogin.finish('master', m, req, res); // з мережі кабінету — одразу сесія, з інтернету — код у Telegram
 });
 
 // ---------- Адмін API ----------
@@ -571,7 +595,7 @@ app.use('/api/admin', (req, res, next) => {
 const audit = setupAudit({ app, db, last9 });
 // Окремі входи адміністраторів (src/admin-users.js); керує ними лише власник
 setupAdminUsers({
-  app, db, sha, crypto, hashPassword: hashStaffPassword, checkPassword: checkMasterPassword, loginLimiter, audit,
+  app, db, hashPassword: hashStaffPassword, checkPassword: checkMasterPassword, loginLimiter, audit, staffLogin,
   onRevoke: () => { for (const s of staffSockets) staffStillValid(s); }, // закрити канали заблокованих
 });
 friendInvites.registerAdmin(); // «Друзі клієнтів» — після перевірки входу
@@ -640,6 +664,7 @@ app.post('/api/admin/logout', (req, res) => {
   const tokenHash = sha((req.headers.authorization || '').slice(7));
   if (req.role === 'master') db.prepare('DELETE FROM master_sessions WHERE token_hash = ?').run(tokenHash);
   if (req.adminId) db.prepare('DELETE FROM admin_sessions WHERE token_hash = ?').run(tokenHash);
+  if (req.ownerSession) db.prepare('DELETE FROM owner_sessions WHERE token_hash = ?').run(tokenHash);
   res.json({ ok: true });
 });
 setupMasterAdmin({ app, db, todayStr, dataDir: DATA_DIR, express });
@@ -1482,10 +1507,12 @@ const send = (ws, obj) => {
   if (ws.readyState === 1) ws.send(JSON.stringify(obj));
 };
 // Доступ відкритого каналу перевіряється знову перед кожною подією: сесія могла закінчитися,
-// а майстра чи адміністратора — заблокувати. Тоді канал закривається. Власник (ADMIN_TOKEN) — без перевірки.
+// а майстра чи адміністратора — заблокувати. Тоді канал закривається. Ключ власника (ADMIN_TOKEN, лише з мережі
+// кабінету) — без перевірки; сесія власника — перевіряється (вихід, зміна ключа).
 function staffStillValid(s) {
-  if (s.meta.role === 'admin' && !s.meta.adminId) return true;
-  const ok = s.meta.role === 'master' ? masterBySession(s.meta.token) : adminBySession(s.meta.token);
+  if (s.meta.role === 'admin' && !s.meta.adminId && !s.meta.ownerSession) return true;
+  const ok = s.meta.role === 'master' ? masterBySession(s.meta.token)
+    : s.meta.ownerSession ? staffLogin.ownerBySession(s.meta.token) : adminBySession(s.meta.token);
   if (!ok) {
     admins.delete(s);
     staffSockets.delete(s);
@@ -1536,20 +1563,22 @@ wss.on('connection', (ws, req) => {
   let masterId = null;
   let adminId = null;
   let actor = null;
+  let ownerSession = false;
   if (adminParam !== null) {
     // Адміністратор (чат і всі записи) або майстер (лише події своїх записів, без чату).
-    // Ті самі обмеження спроб, що й для входу через сторінку
+    // Ті самі обмеження спроб, що й для входу через сторінку; з інтернету — лише сесії після входу з кодом
     const ip = wsIp(req);
-    const who = loginLimiter.blocked(ip) ? null : wsStaff(adminParam);
-    if (!who) {
-      if (!loginLimiter.blocked(ip)) loginLimiter.hit(ip);
+    const who = loginLimiter.blocked(ip) ? null : wsStaff(adminParam, network.isLocalRequest(req));
+    if (!who || who.needCode) {
+      if (!who && !loginLimiter.blocked(ip)) loginLimiter.hit(ip);
       return ws.close(4003, 'forbidden');
     }
     ({ role, masterId, adminId, actor } = who);
+    ownerSession = !!who.ownerSession;
   }
   // Відвідувач сайту: чат лише для тих, хто увійшов у кабінет (cookie сесії кабінету приходить разом із запитом)
   const account = role === 'client' ? accounts.accountFromRequest(req) : null;
-  ws.meta = { role, masterId, adminId, actor, ip: wsIp(req), token: role === 'client' ? null : adminParam, conversationId: null, hits: [], accountId: account ? account.id : null, since: Date.now() };
+  ws.meta = { role, masterId, adminId, actor, ownerSession, ip: wsIp(req), token: role === 'client' ? null : adminParam, conversationId: null, hits: [], accountId: account ? account.id : null, since: Date.now() };
   presenceChanged();
 
   if (role === 'admin') {

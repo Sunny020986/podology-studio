@@ -230,8 +230,9 @@
     });
     const data = await r.json().catch(() => ({}));
     if (r.status === 401) {
-      logout();
-      throw new Error('Невірний токен');
+      // relogin — сесія справжня, але відкрита в мережі кабінету, а зараз ви в інтернеті: потрібен вхід з кодом
+      logout(data.relogin ? data.error : '');
+      throw new Error(data.error || 'Сесія завершилась. Увійдіть ще раз');
     }
     if (!r.ok) throw new Error(data.error || 'Помилка сервера');
     return data;
@@ -245,20 +246,85 @@
   }
 
   // ----- Вхід -----
+  // «Власник» — ключ доступу (ADMIN_TOKEN); «Адміністратор» і «Майстер» — логін і пароль. Обраний варіант браузер пам'ятає.
+  // З мережі кабінету сервер одразу відкриває сесію; з інтернету надсилає код у Telegram і повертає challenge —
+  // тоді показуємо крок «Код із Telegram» (src/staff-login.js).
+  let challenge = '';
+  function loginNote(text) {
+    $('#loginNote').textContent = text || '';
+    $('#loginNote').hidden = !text;
+  }
+  // Звідки зайшли: з мережі кабінету — вхід без коду, з інтернету — після пароля прийде код
+  function showLoginNet() {
+    fetch('/api/login-info').then((r) => r.json()).then((d) => {
+      $('#loginNet').textContent = d.local ? '🏠 Ви в мережі кабінету: вхід без коду.' : '🌐 Ви зайшли з інтернету: після пароля прийде код у Telegram.';
+      $('#loginNet').hidden = false;
+    }).catch(() => {});
+  }
+  function showCodeStep(data) {
+    challenge = data.challenge;
+    $('#loginTabs').hidden = true;
+    $('#loginForm').hidden = true;
+    $('#masterLoginForm').hidden = true;
+    $('#codeForm').hidden = false;
+    $('#codeNote').textContent = data.message || 'Код надіслано в Telegram.';
+    $('#codeInput').value = '';
+    $('#codeMsg').textContent = '';
+    $('#codeInput').focus();
+  }
+  function hideCodeStep() {
+    challenge = '';
+    $('#codeForm').hidden = true;
+    $('#loginTabs').hidden = false;
+    setLoginMode(loginMode);
+  }
+  // Запит входу: сесія — заходимо; challenge — чекаємо код. Помилка з restart — код більше не діє, вхід спочатку
+  let loginBusy = false;
+  async function loginRequest(url, body) {
+    if (loginBusy) return;
+    loginBusy = true;
+    loginNote(''); // пояснення «чому довелося увійти знову» вже прочитане
+    try {
+      const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      const data = await r.json().catch(() => ({}));
+      if (!r.ok) throw Object.assign(new Error(data.error || 'Не вдалося увійти'), { restart: !!data.restart });
+      if (data.challenge) return showCodeStep(data);
+      token = data.token;
+      sessionStorage.setItem('adminToken', token);
+      if (challenge) hideCodeStep();
+      start();
+    } finally {
+      loginBusy = false;
+    }
+  }
   $('#loginForm').addEventListener('submit', async (e) => {
     e.preventDefault();
-    token = $('#tokenInput').value.trim();
+    $('#loginMsg').textContent = '';
     try {
-      await api('/api/admin/me');
-      sessionStorage.setItem('adminToken', token);
-      start();
+      await loginRequest('/api/owner-login', { key: $('#tokenInput').value.trim() });
+      $('#tokenInput').value = '';
     } catch (err) {
       $('#loginMsg').textContent = err.message;
     }
   });
+  $('#codeForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      await loginRequest('/api/login-code', { challenge, code: $('#codeInput').value.trim() });
+    } catch (err) {
+      if (!err.restart) { $('#codeMsg').textContent = err.message; return; }
+      hideCodeStep();
+      (loginMode === 'owner' ? $('#loginMsg') : $('#mLoginMsg')).textContent = err.message;
+    }
+  });
+  // Лише цифри; 6 цифр — входимо одразу (код зручно вставити з Telegram)
+  $('#codeInput').addEventListener('input', (e) => {
+    const v = e.target.value.replace(/\D/g, '').slice(0, 6);
+    if (v !== e.target.value) e.target.value = v;
+    if (v.length === 6 && $('#codeForm').requestSubmit) $('#codeForm').requestSubmit();
+  });
+  $('#codeBack').addEventListener('click', hideCodeStep);
 
-  // Вхід: «Власник» — ключ доступу (ADMIN_TOKEN); «Адміністратор» і «Майстер» — логін і пароль.
-  // Обраний варіант браузер пам'ятає.
   let loginMode = 'owner';
   try { loginMode = localStorage.getItem('adminLoginMode') || 'owner'; } catch { /* немає сховища */ }
   function setLoginMode(mode) {
@@ -273,33 +339,31 @@
   setLoginMode(loginMode);
   $('#masterLoginForm').addEventListener('submit', async (e) => {
     e.preventDefault();
+    $('#mLoginMsg').textContent = '';
     try {
-      const r = await fetch(loginMode === 'admin' ? '/api/admin-login' : '/api/master-login', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ login: $('#mLogin').value, password: $('#mPass').value }) });
-      const data = await r.json().catch(() => ({}));
-      if (!r.ok) throw new Error(data.error || 'Не вдалося увійти');
-      token = data.token;
-      sessionStorage.setItem('adminToken', token);
+      await loginRequest(loginMode === 'admin' ? '/api/admin-login' : '/api/master-login', { login: $('#mLogin').value, password: $('#mPass').value });
       $('#mPass').value = '';
-      start();
     } catch (err) {
       $('#mLoginMsg').textContent = err.message;
     }
   });
 
   $('#logoutBtn').addEventListener('click', () => {
-    // Сесію майстра чи адміністратора закриваємо на сервері; ключ власника — постійний
-    if (!me.owner) fetch('/api/admin/logout', { method: 'POST', headers: { Authorization: 'Bearer ' + token } }).catch(() => {});
+    // Сесію закриваємо на сервері (ключ власника, введений напряму, постійний — для нього нічого не зміниться)
+    fetch('/api/admin/logout', { method: 'POST', headers: { Authorization: 'Bearer ' + token } }).catch(() => {});
     logout();
   });
 
-  function logout() {
+  // note — чому довелося вийти (наприклад, сесія з мережі кабінету, а відкрили з інтернету)
+  function logout(note) {
     token = '';
     sessionStorage.removeItem('adminToken');
     if (ws) ws.close();
     ws = null;
     $('#app').hidden = true;
     $('#login').hidden = false;
+    loginNote(note || '');
+    showLoginNet();
   }
 
   async function start() {
@@ -1167,7 +1231,7 @@
     const what = adminUser ? 'нові записи, питання в чаті та інші сповіщення кабінету' : 'ваші нові записи, скасування й перенесення';
     box.innerHTML = me.telegram
       ? `<span>✅ Telegram підключено: ${what} надходять у бот.</span><button class="btn btn-ghost small" type="button" id="mtgOff">Відключити</button>`
-      : `<span>Підключіть свій Telegram, щоб отримувати ${what}.</span><button class="btn btn-primary small" type="button" id="mtgOn">Підключити Telegram</button>`;
+      : `<span>Підключіть свій Telegram, щоб отримувати ${what} і входити в адмінку з інтернету (код входу приходить у бот).</span><button class="btn btn-primary small" type="button" id="mtgOn">Підключити Telegram</button>`;
   }
   // Посилання на календар: показується один раз, тому одразу пропонуємо скопіювати
   function calLinkHtml(r) {
@@ -1221,6 +1285,7 @@
         notify('Відкрийте бота і натисніть «Старт». Посилання діє ' + r.minutes + ' хв. Потім оновіть сторінку.');
       }
       if (e.target.id === 'mtgOff') {
+        if (!confirm('Відключити Telegram? Без нього увійти в адмінку з інтернету не вийде (лише з мережі кабінету).')) return;
         await api('/api/admin/me/telegram', { method: 'DELETE' });
         me.telegram = false;
         renderMasterTg();
@@ -2810,6 +2875,7 @@ ${isSuper() ? `
       <p class="tg-state ${t.configured && !t.lastError ? 'ok' : ''}">${t.configured
         ? (t.lastError ? 'Увімкнено, але є проблема:' : 'Увімкнено: бот пише вам про кожен новий запис і нове питання в чаті.')
         : 'Вимкнено. Налаштування займає близько 3 хвилин.'}</p>
+      <p class="muted">У цей чат приходить і код входу власника, коли адмінку відкривають з інтернету, тому вкажіть свій особистий чат, а не групу.${/^-/.test(t.chatId || '') ? ' <b>Зараз вказано групу: код входу туди не надсилається.</b>' : ''}</p>
       ${t.lastError ? `<p class="tg-error" role="alert">⚠️ Сповіщення зараз не доходять: ${esc(t.lastError.text)}. Остання помилка: ${esc(localTime(t.lastError.at.replace('T', ' ').slice(0, 19)))}. Після виправлення натисніть «Надіслати тест».</p>` : ''}
       <ol class="tg-steps">
         <li>У Telegram відкрийте <b>@BotFather</b>, надішліть <code>/newbot</code>, придумайте боту назву й ім'я, що закінчується на <code>bot</code>. BotFather надішле токен: довгий рядок на зразок <code>1234567890:AAH…</code></li>
@@ -3469,5 +3535,7 @@ ${isSuper() ? `
   // Початковий стан: якщо токен уже є в сесії, одразу заходимо
   if (token) {
     start();
+  } else {
+    showLoginNet();
   }
 })();

@@ -343,6 +343,12 @@ textarea.input { resize: vertical; min-height: 96px; }
 .acc-head h2 { font-size: 22px; }
 .acc-close { background: none; border: 0; font-size: 28px; line-height: 1; cursor: pointer; color: var(--ink); padding: 4px 8px; }
 .acc-tabs { display: flex; gap: 8px; margin: 8px 0 16px; flex-wrap: wrap; }
+/* Вхід в адмінку: звідки зайшли (мережа кабінету чи інтернет) і крок коду з Telegram */
+.login-net { font-size: 14px; color: var(--muted); margin: -8px 0 12px; }
+.login-note { margin: 0 0 12px; }
+.code-note { font-size: 15px; margin: 0 0 12px; }
+.code-input { font-size: 22px; letter-spacing: 6px; text-align: center; font-variant-numeric: tabular-nums; }
+.code-input::placeholder { font-size: 16px; letter-spacing: normal; }
 .acc-tab { padding: 8px 14px; border-radius: 999px; border: 1px solid var(--field-line); background: var(--card); color: var(--ink); font: inherit; font-size: 14px; cursor: pointer; }
 .acc-tab.active { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
 .acc-form { display: grid; gap: 6px; margin-bottom: 12px; }
@@ -925,7 +931,7 @@ tr.is-muted td { opacity: .6; }
   .admin-top { gap: 8px; flex-wrap: wrap; }
   .admin-top h2 { min-width: 0; overflow-wrap: anywhere; }
   .admin-top .nav-actions { flex-wrap: wrap; justify-content: flex-start; width: 100%; gap: 6px; }
-  .who-pill { max-width: 100%; }
+  .admin-top .who-pill { max-width: 100%; } /* сильніше за базове правило нижче у файлі (там 220px) */
 }
 
 /* Відповідь клієнта кнопками в Telegram */
@@ -1150,6 +1156,7 @@ tr.wait-new td { background: rgba(229, 57, 53, 0.06); }
 /* Адмінка: хто увійшов, хто онлайн */
 .who-pill { display: inline-flex; align-items: center; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; font-weight: 600; padding: 6px 12px; border-radius: 999px; color: var(--accent-text, var(--accent)); border: 1px solid var(--accent); background: rgba(142, 216, 198, 0.16); box-shadow: 0 0 0 3px rgba(142, 216, 198, 0.22), 0 0 14px rgba(142, 216, 198, 0.45); }
 .who-pill:empty { display: none; }
+@media (min-width: 1000px) { .who-pill { max-width: 360px; } } /* на комп'ютері ім'я й роль вміщаються повністю */
 .who-pill::before { content: ''; width: 8px; height: 8px; border-radius: 50%; margin-right: 8px; background: var(--accent); box-shadow: 0 0 6px var(--accent); flex: none; }
 .online-panel { margin-bottom: 14px; }
 .online-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap: 16px; }

@@ -1,10 +1,10 @@
-// Окремі входи адміністраторів: у кожного свій логін і пароль, сесія — як у майстра (30 днів).
+// Окремі входи адміністраторів: у кожного свій логін і пароль, сесія — як у майстра (з мережі кабінету 30 днів,
+// з інтернету — після коду з Telegram, 7 днів; src/staff-login.js).
 // Права адміністратора — як у власника, крім вкладки «Доступ»: керувати адміністраторами й дивитися
 // журнал дій може лише власник (вхід ключем ADMIN_TOKEN). Так видно, хто саме що зробив (src/audit.js).
 // Заблокований чи видалений адміністратор, а також після зміни пароля — одразу втрачає доступ
 // (сесії видаляються, відкриті канали адмінки закриваються через onRevoke).
 
-const SESSION_DAYS = 30;
 const LOGIN_RX = /^[A-Za-z0-9._-]{3,30}$/;
 
 function createAdminUserTables(db) {
@@ -29,11 +29,11 @@ function createAdminUserTables(db) {
 
 // Активний адміністратор за токеном сесії (або null)
 function adminBySession(db, sha, token) {
-  return (token && db.prepare(`SELECT u.id, u.name FROM admin_sessions ss JOIN admin_users u ON u.id = ss.admin_id
+  return (token && db.prepare(`SELECT u.id, u.name, ss.mfa FROM admin_sessions ss JOIN admin_users u ON u.id = ss.admin_id
     WHERE ss.token_hash = ? AND ss.expires_at > ? AND u.status = 'active'`).get(sha(token), Date.now())) || null;
 }
 
-function setupAdminUsers({ app, db, sha, crypto, hashPassword, checkPassword, loginLimiter, audit, onRevoke = () => {} }) {
+function setupAdminUsers({ app, db, hashPassword, checkPassword, loginLimiter, audit, staffLogin, onRevoke = () => {} }) {
   const ownerOnly = (req, res) => {
     if (req.owner) return true;
     res.status(403).json({ error: 'Керувати доступом може лише власник (вхід ключем доступу)' });
@@ -59,13 +59,7 @@ function setupAdminUsers({ app, db, sha, crypto, hashPassword, checkPassword, lo
       return res.status(401).json({ error: 'Невірний логін або пароль' });
     }
     if (u.status === 'blocked') return res.status(403).json({ error: 'Доступ заблоковано. Зверніться до власника' });
-    const token = crypto.randomBytes(32).toString('base64url');
-    db.prepare('INSERT INTO admin_sessions (token_hash, admin_id, expires_at) VALUES (?, ?, ?)')
-      .run(sha(token), u.id, Date.now() + SESSION_DAYS * 86400 * 1000);
-    db.prepare("UPDATE admin_users SET last_login_at = datetime('now') WHERE id = ?").run(u.id);
-    db.prepare('DELETE FROM admin_sessions WHERE expires_at < ?').run(Date.now()); // прибираємо прострочені
-    audit.log({ kind: 'admin', id: u.id, name: u.name }, 'Вхід в адмінку', { ip: req.ip });
-    res.json({ token, name: u.name });
+    staffLogin.finish('admin', u, req, res); // з мережі кабінету — одразу сесія, з інтернету — код у Telegram
   });
 
   app.get('/api/admin/admin-users', (req, res) => {

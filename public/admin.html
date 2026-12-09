@@ -14,7 +14,9 @@
 <section id="login" class="admin-wrap" style="max-width:420px;margin-top:80px">
   <div class="panel">
     <h2>Вхід в адмінку</h2>
-    <div class="acc-tabs" role="tablist">
+    <p class="login-net" id="loginNet" hidden></p>
+    <div class="msg error login-note" id="loginNote" hidden></div>
+    <div class="acc-tabs" role="tablist" id="loginTabs">
       <button class="acc-tab active" type="button" data-login-mode="owner">Власник</button>
       <button class="acc-tab" type="button" data-login-mode="admin">Адміністратор</button>
       <button class="acc-tab" type="button" data-login-mode="master">Майстер</button>
@@ -29,6 +31,13 @@
       <input id="tokenInput" class="input" type="password" placeholder="Ключ доступу власника" autocomplete="current-password" required>
       <button class="btn btn-primary btn-block" type="submit">Увійти</button>
       <div class="msg error" id="loginMsg"></div>
+    </form>
+    <form id="codeForm" hidden>
+      <p class="code-note" id="codeNote"></p>
+      <input id="codeInput" class="input code-input" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="Код із 6 цифр" aria-label="Код із Telegram" required>
+      <button class="btn btn-primary btn-block" type="submit">Увійти</button>
+      <button class="btn btn-ghost btn-block" type="button" id="codeBack">Назад</button>
+      <div class="msg error" id="codeMsg"></div>
     </form>
   </div>
 </section>

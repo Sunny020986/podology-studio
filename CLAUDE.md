@@ -88,6 +88,8 @@ ADMIN_TOKEN=довгий-токен PORT=3000 DB_PATH=./data/studio.db npm start
 
 ## Робота з репозиторієм
 - Гілка за замовчуванням `main`; зміни робляться в окремій гілці й зливаються в `main` після перевірки (зазвичай перемоткою).
+- `.github/workflows/test.yml` — автотести (`npm ci && npm test`) на кожен push у будь-яку гілку, Node 20 і 22, `TZ=Europe/Kyiv`. Зливати лише із зеленою галочкою. Node 24 — додати в перелік після оновлення `better-sqlite3` до 12.x (у 11.x немає готової збірки для Node 24).
+- `.github/dependabot.yml` — щопонеділка PR з новими версіями npm-залежностей (minor/patch — одним PR, major — окремо) і GitHub Actions. Major-оновлення (особливо `better-sqlite3`: на сервері `npm install` завантажить нову збірку) — перевірити на тестовій копії бази перед злиттям.
 - Після push у гілку з неповним клоном оновлювати `origin/<гілка>` явно: `git fetch origin +refs/heads/<гілка>:refs/remotes/origin/<гілка>`.
 
 ## Документи

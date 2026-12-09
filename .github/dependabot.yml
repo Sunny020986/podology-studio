@@ -1,0 +1,31 @@
+# Dependabot: щопонеділка перевіряє нові версії залежностей і відкриває запити на злиття (PR).
+# Кожен такий PR проходить автотести (.github/workflows/test.yml); зливати — лише із зеленою галочкою.
+# Дрібні оновлення (minor, patch) приходять одним PR, великі (major) — окремо: їх варто перевірити уважніше.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: "07:00"
+      timezone: Europe/Kyiv
+    open-pull-requests-limit: 5
+    groups:
+      npm-minor-patch:
+        update-types: [minor, patch]
+    commit-message:
+      prefix: "Залежності"
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: "07:00"
+      timezone: Europe/Kyiv
+    groups:
+      actions:
+        patterns: ["*"]
+    commit-message:
+      prefix: "GitHub Actions"

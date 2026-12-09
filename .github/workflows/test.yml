@@ -1,0 +1,35 @@
+# Автотести (npm test) на кожен push у будь-яку гілку, зокрема гілки Dependabot і запити на злиття (PR).
+# Результат видно біля коміту й у PR: зелена галочка — усі тести пройшли, червоний хрестик — ні.
+name: Тести
+
+on:
+  push:
+  workflow_dispatch: # запуск вручну: вкладка Actions → «Тести» → «Run workflow»
+
+permissions:
+  contents: read
+
+concurrency: # новий push у ту саму гілку скасовує попередній незавершений запуск
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Node ${{ matrix.node }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        # Node 24 — після оновлення better-sqlite3 до 12.x (у 11.x немає готової збірки для Node 24)
+        node: [20, 22]
+    env:
+      TZ: Europe/Kyiv # як на сервері кабінету: дати записів — за київським часом
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+      - run: npm ci
+      - run: npm test

@@ -38,6 +38,8 @@
   <div class="admin-top">
     <h2 style="margin:0" id="adminTitle">Адмінка</h2>
     <div class="nav-actions">
+    <span class="who-pill" id="whoPill" title="Хто увійшов в адмінку з цього пристрою"></span>
+    <button class="btn btn-ghost small" id="onlineBtn" type="button" aria-expanded="false" aria-controls="onlinePanel" hidden>🟢 Онлайн <span id="onlineCount">0</span></button>
     <button class="btn btn-ghost small" id="soundBtn" type="button" aria-pressed="true">🔔 Звук</button>
     <button class="btn btn-ghost small" id="logoutBtn" type="button">Вийти</button>
     </div>
@@ -58,6 +60,7 @@
     <button class="tab" data-tab="studio" type="button">Кабінет</button>
     <button class="tab" data-tab="access" type="button" hidden>Доступ</button>
   </div>
+  <div class="panel online-panel" id="onlinePanel" hidden></div>
   <div class="tg-strip" id="masterTg" hidden></div>
   <div class="tg-strip" id="masterCal" hidden></div>
   <div class="notice" id="notice" role="status"></div>

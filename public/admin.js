@@ -171,7 +171,11 @@
     }
     $('#login').hidden = true;
     $('#app').hidden = false;
-    $('#adminTitle').textContent = !isSuper() ? 'Адмінка · ' + me.master.name : me.admin ? 'Адмінка · ' + me.admin.name : 'Адмінка';
+    $('#adminTitle').textContent = 'Адмінка';
+    // Хто увійшов — плашка з ім'ям і роллю, як ім'я клієнта в шапці сайту
+    $('#whoPill').textContent = !isSuper() ? `${me.master.name} · майстер` : me.admin ? `${me.admin.name} · адміністратор` : 'Власник';
+    $('#onlineBtn').hidden = !isSuper(); // хто онлайн — лише власник і адміністратори
+    if (isSuper()) api('/api/admin/presence').then(renderPresence).catch(() => {});
     // Майстрові показуємо лише його вкладки; чат лише для адміністратора; «Доступ» — лише власникові
     document.querySelectorAll('[data-tab]').forEach((b) => {
       b.hidden = b.dataset.tab === 'access' ? !me.owner : !(isSuper() || MASTER_TABS.includes(b.dataset.tab));
@@ -1515,6 +1519,41 @@
     $('#threadBody').scrollTop = 1e9;
   }
 
+  // ----- Хто зараз онлайн: клієнти на сайті й персонал в адмінці -----
+  let presence = null;
+  const sinceText = (iso) => {
+    const min = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60000));
+    return min < 1 ? 'щойно' : min < 60 ? `${min} хв` : `${Math.floor(min / 60)} год ${min % 60} хв`;
+  };
+  const STAFF_KIND = { owner: 'власник', admin: 'адміністратор', master: 'майстер' };
+  function renderPresence(p) {
+    if (p) presence = p;
+    if (!presence) return;
+    const n = presence.clients.length + presence.anonymous;
+    $('#onlineCount').textContent = `${n} · персонал ${presence.staff.length}`;
+    const box = $('#onlinePanel');
+    if (box.hidden) return;
+    const tabs = (t) => (t > 1 ? ` · вкладок: ${t}` : '');
+    box.innerHTML = `
+      <div class="online-cols">
+        <div><h3>На сайті зараз: ${n}</h3>
+          ${presence.clients.length ? `<ul class="online-list">${presence.clients.map((c) => `<li><span class="dot"></span><b>${esc(c.name)}</b> <a href="tel:${esc(c.phone.replace(/[^\d+]/g, ''))}">${esc(c.phone)}</a>${c.verified ? '' : ' <span class="muted">(номер не підтверджено)</span>'}<span class="muted"> — ${sinceText(c.since)}${tabs(c.tabs)}</span></li>`).join('')}</ul>` : ''}
+          <p class="muted">${presence.anonymous ? `Без входу в кабінет: ${presence.anonymous} ${presence.anonymous === 1 ? 'вкладка' : 'вкладок'} (імен не видно).` : presence.clients.length ? '' : 'Зараз на сайті нікого немає.'}</p>
+        </div>
+        <div><h3>Персонал в адмінці: ${presence.staff.length}</h3>
+          <ul class="online-list">${presence.staff.map((s) => `<li><span class="dot"></span><b>${esc(s.name)}</b> <span class="muted">${STAFF_KIND[s.kind] || ''} — ${sinceText(s.since)}${tabs(s.tabs)}</span></li>`).join('')}</ul>
+        </div>
+      </div>
+      <p class="muted small-note">Видно лише тих, у кого сайт чи адмінка відкриті зараз. Нічого не зберігається.</p>`;
+  }
+  $('#onlineBtn').addEventListener('click', () => {
+    const box = $('#onlinePanel');
+    box.hidden = !box.hidden;
+    $('#onlineBtn').setAttribute('aria-expanded', String(!box.hidden));
+    if (!box.hidden) api('/api/admin/presence').then(renderPresence).catch((e) => notify(e.message, true));
+  });
+  setInterval(() => { if (!$('#onlinePanel').hidden) renderPresence(); }, 30000); // оновити «скільки хвилин»
+
   let wsWasOpen = false;
   function connectWs() {
     if (!token || (ws && ws.readyState <= 1)) return; // уже підключено або підключається
@@ -1528,6 +1567,7 @@
     ws.onmessage = (ev) => {
       const m = JSON.parse(ev.data);
       if (m.type === 'appt') liveAppt(m);
+      if (m.type === 'presence') renderPresence(m);
       if (m.type === 'waitlist') { updateWaitCount(); beep(false); notify('Новий клієнт у черзі очікування'); }
       if (m.type === 'message') {
         if (m.conversationId === currentConv && $('#threadBody') && $('#replyForm') && !$('#replyForm').hidden) {
@@ -2240,6 +2280,33 @@ ${isSuper() ? `
         '<div class="top-row"><span class="top-name">' + esc(t.name) + '</span><span class="top-bar"><span style="width:' + Math.round((t.count / maxTop) * 100) + '%"></span></span><span class="top-count">' + t.count + '</span></div>').join('') + '</div>'
         : '<p class="muted">У цьому місяці записів немає.</p>');
     await renderMastersReport(s.month);
+    if (isSuper()) await renderVisits();
+  }
+
+  // Відвідування сайту за 30 днів (лише власник і адміністратори)
+  async function renderVisits() {
+    const v = await api('/api/admin/visits?days=30');
+    const tile = (value, label, hint) => '<div class="stat-tile"><div class="stat-tile-num">' + value + '</div><div class="stat-tile-label">' + label + '</div>' + (hint ? '<div class="muted stat-tile-hint">' + hint + '</div>' : '') + '</div>';
+    const pct = (a, b) => (b ? Math.round((a / b) * 1000) / 10 : 0);
+    const max = Math.max(1, ...v.series.map((d) => d.uniques));
+    const PAGE = { '/': 'Головна', '/privacy': 'Обробка даних', '/tips': 'Поради', '/tips/*': 'Окремі поради', '/review.html': 'Форма відгуку' };
+    $('#view').insertAdjacentHTML('beforeend', `
+      <h3 style="margin:28px 0 4px">Відвідування сайту</h3>
+      <p class="muted" style="margin:0 0 10px">Відвідувач — одна людина (один браузер) за день; перегляди — усі відкриття сторінок. Пошукові роботи не рахуються. Ваші власні відкриття сайту теж рахуються.</p>
+      <div class="stat-tiles">
+        ${tile(v.today.uniques, 'відвідувачів сьогодні', 'переглядів: ' + v.today.views)}
+        ${tile(v.yesterday.uniques, 'учора', 'переглядів: ' + v.yesterday.views)}
+        ${tile(v.week.uniques, 'за 7 днів', 'переглядів: ' + v.week.views)}
+        ${tile(v.total.uniques, 'за 30 днів', 'переглядів: ' + v.total.views)}
+        ${tile(v.total.bookings, 'записів із сайту за 30 днів', v.total.uniques ? pct(v.total.bookings, v.total.uniques) + '% від відвідувачів' : '')}
+      </div>
+      <div class="visit-chart" role="img" aria-label="Відвідувачі за кожен із 30 днів">
+        ${v.series.map((d) => `<div class="visit-bar" title="${d.date.split('-').reverse().join('.')}: відвідувачів ${d.uniques}, переглядів ${d.views}, записів із сайту ${d.bookings}"><span style="height:${Math.round((d.uniques / max) * 100)}%"></span><i>${Number(d.date.slice(8))}</i></div>`).join('')}
+      </div>
+      <div class="visit-tables">
+        <div><h4>Звідки приходять</h4>${v.sources.length ? `<table class="table"><tbody>${v.sources.map((s) => `<tr><td>${esc(s.source)}</td><td>${s.n}</td></tr>`).join('')}</tbody></table>` : '<p class="muted">Ще немає даних.</p>'}</div>
+        <div><h4>Сторінки</h4>${v.pages.length ? `<table class="table"><thead><tr><th>Сторінка</th><th>Відвідувачів</th><th>Переглядів</th></tr></thead><tbody>${v.pages.map((p) => `<tr><td>${esc(PAGE[p.path] || p.path)}</td><td>${p.uniques}</td><td>${p.views}</td></tr>`).join('')}</tbody></table>` : '<p class="muted">Ще немає даних.</p>'}</div>
+      </div>`);
   }
 
   // Звіт по майстрах за місяць (у «Статистиці»): для розрахунку з майстрами, з вивантаженням у CSV

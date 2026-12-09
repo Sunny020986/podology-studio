@@ -60,7 +60,7 @@ function setupAdminAppointments(ctx) {
     try {
       const r = bookTx({
         service, extras, date: b.date, time: b.time, name, phone, comment: String(b.comment ?? '').trim().slice(0, 500),
-        masterId, skipPhoneLimit: true, status: 'confirmed',
+        masterId, skipPhoneLimit: true, status: 'confirmed', source: 'admin',
       });
       const mName = masterName(r.masterId);
       const svcName = [service, ...extras].map((x) => x.name).join(' + ');

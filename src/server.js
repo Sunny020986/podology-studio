@@ -5,6 +5,7 @@ const fs = require('fs');
 const crypto = require('crypto');
 const { WebSocketServer } = require('ws');
 const { openDb, DB_PATH } = require('./db');
+const { createVisitTables, setupVisits } = require('./visits');
 const { createTelegram } = require('./telegram');
 const { setupAccounts, CHANGE_HOUR_OPTIONS } = require('./accounts');
 const { setupReviews } = require('./reviews');
@@ -49,6 +50,7 @@ const LOGIN_WINDOW_MS = 15 * 60 * 1000;                                // ...з�
 const TRUST_PROXY = process.env.TRUST_PROXY === '1';                   // увімкнути, якщо сайт стоїть за Caddy або Nginx
 
 const db = openDb();
+createVisitTables(db);
 const telegram = createTelegram(db);
 
 // ---------- Токен адміна ----------
@@ -351,7 +353,7 @@ app.get('/api/next-slot', (req, res) => {
 const last9 = (phone) => phone.replace(/\D/g, '').slice(-9); // номер без коду країни, щоб +380 50... і 050... збігалися
 
 // extras — додаткові послуги того самого візиту (той самий майстер, час іде підряд, ціна — сума)
-const bookTx = db.transaction(({ service, extras = [], date, time, name, phone, comment, masterId, skipPhoneLimit = false, status = 'new' }) => {
+const bookTx = db.transaction(({ service, extras = [], date, time, name, phone, comment, masterId, skipPhoneLimit = false, status = 'new', source = 'site' }) => {
   const all = [service, ...extras];
   const duration = all.reduce((s, x) => s + x.duration_min, 0);
   const fullPrice = all.some((x) => x.price_uah > 0) ? all.reduce((s, x) => s + (x.price_uah > 0 ? x.price_uah : 0), 0) : null;
@@ -380,6 +382,7 @@ const bookTx = db.transaction(({ service, extras = [], date, time, name, phone, 
     .prepare('INSERT INTO appointments (service_id, date, start_time, end_time, client_name, client_phone, remind_code, client_comment, master_id, status, price_uah, price_full_uah, discount_pct, discount_kind, extra_services, services_label) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
     .run(service.id, date, time, end, name, phone, remindCode, comment ?? '', master, status, q.final ?? fullPrice, fullPrice, q.eligible ? q.pct : 0, q.kind,
       extras.length ? JSON.stringify(extras.map((x) => x.id)) : null, label); // ціна на момент запису — для звіту
+  db.prepare('UPDATE appointments SET source = ? WHERE id = ?').run(source, info.lastInsertRowid); // сайт чи персонал — для статистики відвідувань
   if (q.kind === 'friend') useReward(db, q.inviteId, info.lastInsertRowid); // знижку за друга використано
   return { id: info.lastInsertRowid, remindCode, masterId: master, price: q };
 });
@@ -405,6 +408,7 @@ function readChangeHours() {
   return CHANGE_HOUR_OPTIONS.includes(n) ? n : DEFAULT_CHANGE_HOURS;
 }
 setupFirstDiscount({ app, db, makeLimiter, friendState: (key) => friendInvites.state(key) });
+const visits = setupVisits({ app, db, todayStr, sha }); // відвідування сайту: публічний POST /api/visit тут, перегляд — після перевірки входу
 const friendInvites = setupFriendInvite({ app, db, publicBook, hasVisits, accountFromRequest: (req) => accounts.accountFromRequest(req), readStudio,
   notifyStaff: (t) => telegram.notifyMaster(t), discountPct, friendPct });
 // Відео від клієнтів (кабінет → майстер): публічні маршрути кабінету тут, адмінські — після перевірки входу
@@ -552,6 +556,7 @@ setupAdminUsers({
 });
 friendInvites.registerAdmin(); // «Друзі клієнтів» — після перевірки входу
 clientVideos.registerAdmin(); // «Відео» — після перевірки входу
+visits.registerAdmin(); // «Статистика» → «Відвідування сайту» — після перевірки входу
 
 // Який майстер у запиті: майстер — завжди він сам; суперадмін — обраний через masterId (або всі, якщо не обрано)
 const scopeMaster = (req) => {
@@ -822,6 +827,11 @@ function unclosedAppts(req) {
     .filter(hasStarted);
 }
 app.get('/api/admin/close-day/count', (req, res) => res.json({ count: unclosedAppts(req).length }));
+// Хто зараз онлайн (presenceSnapshot — біля каналу /ws): лише власник і адміністратори
+app.get('/api/admin/presence', (req, res) => {
+  if (req.role !== 'super') return res.status(403).json({ error: 'Недостатньо прав' });
+  res.json(presenceSnapshot());
+});
 
 // Нагадування «Закрити день»: увечері (CLOSE_DAY_REMIND_AT, за замовчуванням 21:00) бот пише персоналу, скільки записів
 // не позначено («Відбувся» / «Не прийшов»), а кожному майстрові з Telegram — про його записи. Раз на день.
@@ -1492,7 +1502,8 @@ wss.on('connection', (ws, req) => {
   }
   // Відвідувач сайту: чат лише для тих, хто увійшов у кабінет (cookie сесії кабінету приходить разом із запитом)
   const account = role === 'client' ? accounts.accountFromRequest(req) : null;
-  ws.meta = { role, masterId, adminId, actor, ip: wsIp(req), token: role === 'client' ? null : adminParam, conversationId: null, hits: [], accountId: account ? account.id : null };
+  ws.meta = { role, masterId, adminId, actor, ip: wsIp(req), token: role === 'client' ? null : adminParam, conversationId: null, hits: [], accountId: account ? account.id : null, since: Date.now() };
+  presenceChanged();
 
   if (role === 'admin') {
     admins.add(ws);
@@ -1520,8 +1531,51 @@ wss.on('connection', (ws, req) => {
     admins.delete(ws);
     staffSockets.delete(ws);
     detach(ws);
+    presenceChanged();
   });
 });
+
+// Хто зараз онлайн (лише в пам'яті сервера, нічого не зберігається): відвідувачі сайту — за відкритим каналом чату
+// (у кожній вкладці сайту), персонал — за каналом адмінки. Бачать власник і адміністратори.
+function presenceSnapshot() {
+  const accs = new Map(), staff = new Map();
+  let anonymous = 0;
+  for (const s of wss.clients) {
+    const m = s.meta;
+    if (!m || s.readyState !== 1) continue;
+    if (m.role === 'client') {
+      if (!m.accountId) { anonymous++; continue; }
+      const x = accs.get(m.accountId) || { accountId: m.accountId, tabs: 0, since: m.since };
+      x.tabs++; x.since = Math.min(x.since, m.since);
+      accs.set(m.accountId, x);
+    } else if (m.actor) {
+      const key = `${m.actor.kind}:${m.actor.id ?? ''}`;
+      const x = staff.get(key) || { kind: m.actor.kind, name: m.actor.name, tabs: 0, since: m.since };
+      x.tabs++; x.since = Math.min(x.since, m.since);
+      staff.set(key, x);
+    }
+  }
+  const clients = [...accs.values()].map((x) => {
+    const a = db.prepare('SELECT name, phone, phone_verified_at FROM accounts WHERE id = ?').get(x.accountId);
+    return a ? { name: a.name, phone: a.phone, verified: !!a.phone_verified_at, tabs: x.tabs, since: new Date(x.since).toISOString() } : null;
+  }).filter(Boolean).sort((p, q) => p.since.localeCompare(q.since));
+  return {
+    clients, anonymous,
+    staff: [...staff.values()].map((x) => ({ kind: x.kind, name: x.name, tabs: x.tabs, since: new Date(x.since).toISOString() })).sort((p, q) => p.since.localeCompare(q.since)),
+  };
+}
+// Зміна складу онлайн — адмінці власника й адміністраторів (не частіше ніж раз на секунду)
+let presenceTimer = null;
+function presenceChanged() {
+  if (presenceTimer) return;
+  presenceTimer = setTimeout(() => {
+    presenceTimer = null;
+    if (!admins.size) return;
+    const snap = presenceSnapshot();
+    admins.forEach((a) => send(a, { type: 'presence', ...snap }));
+  }, 1000);
+  presenceTimer.unref?.();
+}
 
 function attach(ws, id) {
   ws.meta.conversationId = id;

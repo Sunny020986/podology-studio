@@ -924,6 +924,8 @@ tr.is-muted td { opacity: .6; }
   .live-toasts { right: 12px; left: 12px; bottom: 12px; width: auto; }
   .admin-top { gap: 8px; flex-wrap: wrap; }
   .admin-top h2 { min-width: 0; overflow-wrap: anywhere; }
+  .admin-top .nav-actions { flex-wrap: wrap; justify-content: flex-start; width: 100%; gap: 6px; }
+  .who-pill { max-width: 100%; }
 }
 
 /* Відповідь клієнта кнопками в Telegram */
@@ -1144,3 +1146,23 @@ tr.wait-new td { background: rgba(229, 57, 53, 0.06); }
 .acc-claim { border-top: 1px solid var(--line); padding-top: 12px; margin-top: 4px; }
 .verify-note { background: rgba(230, 160, 40, 0.1); border-radius: 10px; padding: 10px 12px; margin: 10px 0; line-height: 1.5; }
 .verify-note .btn { margin-top: 6px; }
+
+/* Адмінка: хто увійшов, хто онлайн */
+.who-pill { display: inline-flex; align-items: center; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; font-weight: 600; padding: 6px 12px; border-radius: 999px; color: var(--accent-text, var(--accent)); border: 1px solid var(--accent); background: rgba(142, 216, 198, 0.16); box-shadow: 0 0 0 3px rgba(142, 216, 198, 0.22), 0 0 14px rgba(142, 216, 198, 0.45); }
+.who-pill:empty { display: none; }
+.who-pill::before { content: ''; width: 8px; height: 8px; border-radius: 50%; margin-right: 8px; background: var(--accent); box-shadow: 0 0 6px var(--accent); flex: none; }
+.online-panel { margin-bottom: 14px; }
+.online-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap: 16px; }
+.online-cols h3 { margin: 0 0 8px; font-size: 16px; }
+.online-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.online-list li { overflow-wrap: anywhere; }
+.online-list .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #2fbf71; margin-right: 8px; vertical-align: middle; }
+/* Відвідування сайту: стовпчики за 30 днів */
+.visit-chart { display: grid; grid-template-columns: repeat(30, minmax(0, 1fr)); gap: 3px; align-items: end; height: 140px; margin: 14px 0 6px; padding-bottom: 18px; position: relative; }
+.visit-bar { height: 100%; display: flex; flex-direction: column; justify-content: flex-end; position: relative; }
+.visit-bar span { display: block; background: var(--accent); border-radius: 3px 3px 0 0; min-height: 2px; }
+.visit-bar i { position: absolute; bottom: -17px; left: 0; right: 0; text-align: center; font-size: 10px; font-style: normal; color: var(--muted, #777); }
+.visit-bar:nth-child(even) i { visibility: hidden; }
+.visit-tables { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap: 16px; margin-top: 12px; }
+.visit-tables h4 { margin: 0 0 6px; }
+#onlineCount { margin-left: 5px; }

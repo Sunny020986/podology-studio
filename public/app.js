@@ -1,5 +1,12 @@
 (() => {
   const $ = (s) => document.querySelector(s);
+  // Статистика відвідувань: адреса сторінки й сайт, з якого прийшли (без cookie, див. /privacy)
+  try {
+    const body = JSON.stringify({ path: location.pathname, ref: document.referrer || '' });
+    if (!navigator.sendBeacon || !navigator.sendBeacon('/api/visit', new Blob([body], { type: 'application/json' }))) {
+      fetch('/api/visit', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body, keepalive: true }).catch(() => {});
+    }
+  } catch { /* статистика не важливіша за сайт */ }
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   // Орієнтовна ціна текстом має пріоритет; інакше число з адмінки; 0 означає «ціна уточнюється»
   const priceText = (s) => (s.price_note ? s.price_note : s.price_uah > 0 ? `${s.price_uah} грн` : 'ціна уточнюється');

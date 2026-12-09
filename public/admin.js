@@ -3252,7 +3252,18 @@ ${isSuper() ? `
         return;
       }
       if (e.target.id === 'pwCopy') {
-        try { await navigator.clipboard.writeText($('#pwTemp').textContent); notify('Скопійовано'); } catch { notify('Не вдалося скопіювати — виділіть пароль вручну', true); }
+        // navigator.clipboard працює лише на https; на http://192.168… — копіюємо через виділення тексту
+        const text = $('#pwTemp').textContent;
+        let ok = false;
+        try { if (navigator.clipboard && window.isSecureContext) { await navigator.clipboard.writeText(text); ok = true; } } catch { /* далі запасний */ }
+        if (!ok) {
+          try {
+            const range = document.createRange(); range.selectNodeContents($('#pwTemp'));
+            const sel = getSelection(); sel.removeAllRanges(); sel.addRange(range);
+            ok = document.execCommand('copy');
+          } catch { ok = false; }
+        }
+        notify(ok ? 'Скопійовано' : 'Не вдалося скопіювати — виділіть пароль вручну', !ok);
         return;
       }
       if (e.target.id === 'clientVerify' && currentClient) {

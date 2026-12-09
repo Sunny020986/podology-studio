@@ -1234,3 +1234,9 @@ tr.wait-new td { background: rgba(229, 57, 53, 0.06); }
 .acc-pw { margin-top: 22px; }
 .acc-pw summary { cursor: pointer; font-weight: 600; color: var(--accent-text); }
 .acc-pw .acc-form { margin-top: 10px; }
+
+/* Запропонувати надійний пароль (реєстрація, новий пароль) */
+.pass-gen { margin: 6px 0 4px; }
+.pass-gen .link-btn { font-size: 14px; }
+.pass-gen-note { margin-top: 8px; padding: 10px 12px; border-radius: 10px; background: rgba(142, 216, 198, 0.16); font-size: 14px; line-height: 1.5; }
+.pass-gen-note p { margin: 0 0 8px; }

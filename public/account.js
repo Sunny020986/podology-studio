@@ -93,6 +93,15 @@
     <div class="pass-wrap">
       <input class="input" id="${id}" name="password" type="password" autocomplete="${auto}" required minlength="8" maxlength="100">
       <button class="pass-eye" type="button" data-eye="${id}" aria-label="Показати пароль" aria-pressed="false"><svg class="eye-open" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg><svg class="eye-closed" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3l18 18"/><path d="M10.6 5.1A10.8 10.8 0 0 1 12 5c6.5 0 10 7 10 7a17.6 17.6 0 0 1-3.2 4.2"/><path d="M6.6 6.6C3.8 8.4 2 12 2 12s3.5 7 10 7a9.7 9.7 0 0 0 5.4-1.6"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/></svg></button>
+    </div>${auto === 'new-password' ? genRow(id) : ''}`;
+  // Під полем нового пароля — «Запропонувати надійний пароль»; also — ще одне поле, яке заповнити тим самим (повтор пароля)
+  const genRow = (id, also = '') => `
+    <div class="pass-gen">
+      <button class="link-btn" type="button" data-gen="${id}"${also ? ` data-gen-also="${also}"` : ''}>🔑 Запропонувати надійний пароль</button>
+      <div class="pass-gen-note" id="${id}Gen" hidden>
+        <p>Збережіть цей пароль: запишіть його або дозвольте браузеру запам'ятати. Ми зберігаємо лише незворотний відбиток пароля, тож показати його пізніше не зможемо ні ми, ні адміністратор.</p>
+        <button class="btn btn-ghost small" type="button" data-copy-pass="${id}">Копіювати пароль</button>
+      </div>
     </div>`;
 
   const loginForm = () => `
@@ -136,6 +145,27 @@
       <button class="btn btn-primary btn-block" type="submit">Змінити пароль</button>
     </form>`;
 
+  // Надійний пароль у браузері (crypto.getRandomValues), без перекосу: числа поза кратним довжині алфавіту відкидаються
+  const PW_ALPHABET = 'abcdefghjkmnpqrstuvwxyz23456789';
+  function strongPassword() {
+    const out = [];
+    const limit = 256 - (256 % PW_ALPHABET.length);
+    while (out.length < 12) {
+      const buf = new Uint8Array(16);
+      crypto.getRandomValues(buf);
+      for (const b of buf) if (b < limit && out.length < 12) out.push(PW_ALPHABET[b % PW_ALPHABET.length]);
+    }
+    return [out.slice(0, 4), out.slice(4, 8), out.slice(8)].map((g) => g.join('')).join('-');
+  }
+  // Копіювання: navigator.clipboard працює лише на https; на http://192.168… — запасний спосіб через виділення
+  async function copyText(text, input) {
+    try { if (navigator.clipboard && window.isSecureContext) { await navigator.clipboard.writeText(text); return true; } } catch { /* далі запасний */ }
+    try {
+      if (input) { input.focus(); input.select(); return document.execCommand('copy'); }
+    } catch { /* не вдалося */ }
+    return false;
+  }
+
   // ----- Кабінет клієнта -----
   // Увійшли тимчасовим паролем від адміністратора: спершу свій пароль, потім кабінет
   function renderSetPassword() {
@@ -145,6 +175,7 @@
         <p class="muted">Ви увійшли тимчасовим паролем від адміністратора. Придумайте свій пароль (від 8 символів) — тимчасовий після цього перестане діяти.</p>
         <label class="step-label" for="spNew">Новий пароль</label>
         <input class="input" id="spNew" name="password" type="password" autocomplete="new-password" minlength="8" maxlength="100" required>
+        ${genRow('spNew', 'spNew2')}
         <label class="step-label" for="spNew2">Повторіть пароль</label>
         <input class="input" id="spNew2" name="password2" type="password" autocomplete="new-password" minlength="8" maxlength="100" required>
         <p class="acc-msg" id="spMsg" role="status"></p>
@@ -187,6 +218,7 @@
           <input class="input" id="cpCur" name="current" type="password" autocomplete="current-password" maxlength="100" required>
           <label class="step-label" for="cpNew">Новий пароль (від 8 символів)</label>
           <input class="input" id="cpNew" name="password" type="password" autocomplete="new-password" minlength="8" maxlength="100" required>
+          ${genRow('cpNew')}
           <p class="acc-msg" id="cpMsg" role="status"></p>
           <button class="btn btn-ghost small" type="submit">Змінити пароль</button>
         </form>
@@ -412,6 +444,32 @@
     if (tab) {
       state.authTab = tab.dataset.tab;
       return renderAuth();
+    }
+    // Запропонувати надійний пароль: 12 випадкових символів без схожих (0/o, 1/l/i), групами по 4 — легко переписати
+    const gen = e.target.closest('[data-gen]');
+    if (gen) {
+      const pw = strongPassword();
+      for (const id of [gen.dataset.gen, gen.dataset.genAlso].filter(Boolean)) {
+        const input = document.getElementById(id);
+        if (!input) continue;
+        input.value = pw;
+        input.type = 'text'; // одразу видно, щоб можна було переписати
+        const eyeBtn = body.querySelector(`[data-eye="${id}"]`);
+        if (eyeBtn) { eyeBtn.setAttribute('aria-pressed', 'true'); eyeBtn.setAttribute('aria-label', 'Сховати пароль'); eyeBtn.classList.add('is-visible'); }
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+      const note = document.getElementById(gen.dataset.gen + 'Gen');
+      if (note) note.hidden = false;
+      gen.textContent = '🔑 Запропонувати інший';
+      return;
+    }
+    const copyBtn = e.target.closest('[data-copy-pass]');
+    if (copyBtn) {
+      const input = document.getElementById(copyBtn.dataset.copyPass);
+      const ok = await copyText(input.value, input);
+      copyBtn.textContent = ok ? 'Скопійовано ✓' : 'Виділіть і скопіюйте вручну';
+      setTimeout(() => { if (copyBtn.isConnected) copyBtn.textContent = 'Копіювати пароль'; }, 2500);
+      return;
     }
     // Око в полі пароля: показати або сховати введені символи
     const eye = e.target.closest('[data-eye]');

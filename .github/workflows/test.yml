@@ -26,8 +26,8 @@ jobs:
     env:
       TZ: Europe/Kyiv # як на сервері кабінету: дати записів — за київським часом
     steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-node@v6
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: ${{ matrix.node }}
           cache: npm
